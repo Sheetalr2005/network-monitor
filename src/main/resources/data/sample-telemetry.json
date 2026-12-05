@@ -1,0 +1,68 @@
+[
+  {
+    "deviceId": "DEV-001",
+    "deviceName": "Core-Router-01",
+    "ipAddress": "10.0.0.1",
+    "timestamp": "2026-12-05T07:30:00Z",
+    "cpuUsage": 42.5,
+    "memoryUsage": 58.2,
+    "networkBandwidth": 845.6,
+    "packetLoss": 0.02,
+    "deviceStatus": "ONLINE"
+  },
+  {
+    "deviceId": "DEV-002",
+    "deviceName": "Edge-Firewall-01",
+    "ipAddress": "10.0.0.2",
+    "timestamp": "2026-12-05T07:30:05Z",
+    "cpuUsage": 78.4,
+    "memoryUsage": 71.0,
+    "networkBandwidth": 612.3,
+    "packetLoss": 0.45,
+    "deviceStatus": "DEGRADED"
+  },
+  {
+    "deviceId": "DEV-003",
+    "deviceName": "Dist-Switch-A1",
+    "ipAddress": "10.0.1.10",
+    "timestamp": "2026-12-05T07:30:10Z",
+    "cpuUsage": 31.2,
+    "memoryUsage": 44.8,
+    "networkBandwidth": 920.0,
+    "packetLoss": 0.01,
+    "deviceStatus": "ONLINE"
+  },
+  {
+    "deviceId": "DEV-004",
+    "deviceName": "Access-Switch-B2",
+    "ipAddress": "10.0.2.25",
+    "timestamp": "2026-12-05T07:30:15Z",
+    "cpuUsage": 0.0,
+    "memoryUsage": 0.0,
+    "networkBandwidth": 0.0,
+    "packetLoss": 100.0,
+    "deviceStatus": "OFFLINE"
+  },
+  {
+    "deviceId": "DEV-005",
+    "deviceName": "VPN-Gateway-01",
+    "ipAddress": "10.0.3.5",
+    "timestamp": "2026-12-05T07:30:20Z",
+    "cpuUsage": 64.9,
+    "memoryUsage": 67.3,
+    "networkBandwidth": 410.8,
+    "packetLoss": 0.12,
+    "deviceStatus": "ONLINE"
+  },
+  {
+    "deviceId": "DEV-006",
+    "deviceName": "Backup-Router-02",
+    "ipAddress": "10.0.4.12",
+    "timestamp": "2026-12-05T07:30:25Z",
+    "cpuUsage": 15.0,
+    "memoryUsage": 29.5,
+    "networkBandwidth": 50.4,
+    "packetLoss": 0.0,
+    "deviceStatus": "MAINTENANCE"
+  }
+]
