@@ -18,6 +18,7 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -146,7 +147,46 @@ class TelemetryApiIntegrationTest {
                 .andExpect(jsonPath("$.applicationName").value("network-monitor"))
                 .andExpect(jsonPath("$.loadedDevices").value(6))
                 .andExpect(jsonPath("$.activeAlerts").value(2))
+                .andExpect(jsonPath("$.sourceMode").value("sample"))
                 .andExpect(jsonPath("$.timestamp").value(matchesPattern(ISO_INSTANT_REGEX)));
+    }
+
+    @Test
+    void getHistoryReturnsEmptyInSampleModeAndValidatesLimitParameter() throws Exception {
+        mockMvc.perform(get("/api/history"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        mockMvc.perform(get("/api/history").param("limit", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.details[0]", containsString("at least 1")));
+
+        mockMvc.perform(get("/api/history").param("limit", "61"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.details[0]", containsString("not exceed 60")));
+
+        mockMvc.perform(get("/api/history").param("limit", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void dashboardStaticAssetsLoadSuccessfully() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("index.html"));
+
+        mockMvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("MacBook Real-Time Telemetry Monitor")));
+
+        mockMvc.perform(get("/css/dashboard.css")).andExpect(status().isOk());
+        mockMvc.perform(get("/js/api.js")).andExpect(status().isOk());
+        mockMvc.perform(get("/js/charts.js")).andExpect(status().isOk());
+        mockMvc.perform(get("/js/dashboard.js")).andExpect(status().isOk());
     }
 
     @Test

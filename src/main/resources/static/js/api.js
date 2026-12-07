@@ -1,10 +1,13 @@
 const DEFAULT_TIMEOUT_MS = 8000;
 
+const DEFAULT_HISTORY_LIMIT = 60;
+
 const API_ENDPOINTS = Object.freeze({
     health: "/api/health",
     statistics: "/api/statistics",
     devices: "/api/devices",
     alerts: "/api/alerts",
+    history: (limit) => `/api/history?limit=${encodeURIComponent(String(limit))}`,
     deviceById: (id) => `/api/devices/${encodeURIComponent(id)}`
 });
 
@@ -202,6 +205,19 @@ export async function fetchAlerts(options) {
 }
 
 /**
+ * Fetches recent MacBook telemetry samples from GET /api/history.
+ *
+ * @param {number} [limit=60] Maximum number of samples to retrieve (1-60).
+ * @param {object} [options] Optional request settings.
+ */
+export async function fetchHistory(limit = DEFAULT_HISTORY_LIMIT, options) {
+    const effectiveLimit = Number.isInteger(limit) && limit >= 1 && limit <= DEFAULT_HISTORY_LIMIT
+        ? limit
+        : DEFAULT_HISTORY_LIMIT;
+    return requestJson(API_ENDPOINTS.history(effectiveLimit), options);
+}
+
+/**
  * Fetches a single telemetry device snapshot from GET /api/devices/{id}.
  *
  * @param {string} deviceId Target device identifier.
@@ -218,16 +234,16 @@ export async function fetchDeviceById(deviceId, options) {
 }
 
 /**
- * Fetches all primary dashboard datasets concurrently using Promise.allSettled
+ * Fetches all primary MacBook dashboard datasets concurrently using Promise.allSettled
  * so partial endpoint failures do not block the rest of the dashboard.
  */
 export async function fetchDashboardData(options) {
-    const [health, statistics, devices, alerts] = await Promise.allSettled([
+    const [health, devices, history, alerts] = await Promise.allSettled([
         fetchHealth(options),
-        fetchStatistics(options),
         fetchDevices(options),
+        fetchHistory(DEFAULT_HISTORY_LIMIT, options),
         fetchAlerts(options)
     ]);
 
-    return { health, statistics, devices, alerts };
+    return { health, devices, history, alerts };
 }

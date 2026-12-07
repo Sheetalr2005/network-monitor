@@ -14,11 +14,11 @@
             <div class="header-brand">
                 <div class="brand-title-row">
                     <span class="brand-dot" aria-hidden="true"></span>
-                    <h1>Network Telemetry Monitoring</h1>
+                    <h1>MacBook Real-Time Telemetry Monitor</h1>
                 </div>
                 <p class="brand-subtitle">
                     Application: <span id="app-name-label">network-monitor</span>
-                    &middot; Real-time Device Health, Metrics &amp; Anomaly Insights
+                    &middot; Live Local System &amp; Network Performance
                 </p>
             </div>
 
@@ -34,8 +34,8 @@
                 </div>
 
                 <label class="auto-refresh-control" for="auto-refresh-toggle">
-                    <input type="checkbox" id="auto-refresh-toggle">
-                    <span>Auto-refresh</span>
+                    <input type="checkbox" id="auto-refresh-toggle" checked>
+                    <span>Auto-refresh (10s)</span>
                 </label>
 
                 <button type="button" class="btn btn-primary" id="refresh-button">
@@ -55,126 +55,99 @@
         </section>
 
         <main class="dashboard-main">
-            <section class="kpi-section" id="status-kpi-section" aria-labelledby="status-kpi-heading">
-                <div class="section-header">
-                    <h2 id="status-kpi-heading">Device Fleet Status</h2>
-                </div>
-                <div class="kpi-grid kpi-grid--five">
-                    <article class="kpi-card">
-                        <span class="kpi-label">Total Devices</span>
-                        <strong class="kpi-value" id="kpi-total-devices">--</strong>
-                        <span class="kpi-meta">Monitored inventory</span>
-                    </article>
-                    <article class="kpi-card kpi-card--online">
-                        <span class="kpi-label">Online</span>
-                        <strong class="kpi-value" id="kpi-online-devices">--</strong>
-                        <span class="kpi-meta">Healthy connectivity</span>
-                    </article>
-                    <article class="kpi-card kpi-card--degraded">
-                        <span class="kpi-label">Degraded</span>
-                        <strong class="kpi-value" id="kpi-degraded-devices">--</strong>
-                        <span class="kpi-meta">Elevated load</span>
-                    </article>
-                    <article class="kpi-card kpi-card--offline">
-                        <span class="kpi-label">Offline</span>
-                        <strong class="kpi-value" id="kpi-offline-devices">--</strong>
-                        <span class="kpi-meta">Unreachable nodes</span>
-                    </article>
-                    <article class="kpi-card kpi-card--maintenance">
-                        <span class="kpi-label">Maintenance</span>
-                        <strong class="kpi-value" id="kpi-maintenance-devices">--</strong>
-                        <span class="kpi-meta">Scheduled window</span>
-                    </article>
+            <section class="host-summary-card panel-card" id="host-summary-section" aria-labelledby="host-summary-heading">
+                <div class="host-summary-main">
+                    <div>
+                        <span class="meta-label">Monitored Host</span>
+                        <h2 id="host-summary-heading" class="host-title">
+                            <span id="macbook-device-name">Waiting for live MacBook telemetry</span>
+                        </h2>
+                        <p class="host-meta">
+                            ID: <strong id="macbook-device-id">--</strong>
+                            &middot; IPv4: <strong id="macbook-ip-address">--</strong>
+                            &middot; Samples in Window: <strong id="history-count-label">0 / 60</strong>
+                        </p>
+                    </div>
+                    <div class="host-summary-actions">
+                        <div class="network-status-group">
+                            <span class="meta-label">Network Status</span>
+                            <span class="status-badge status-badge--maintenance" id="macbook-network-status">UNAVAILABLE</span>
+                        </div>
+                        <button type="button" class="btn btn-ghost" id="inspect-device-button" disabled>
+                            Inspect Snapshot
+                        </button>
+                    </div>
                 </div>
             </section>
 
             <section class="kpi-section" id="metrics-kpi-section" aria-labelledby="metrics-kpi-heading">
                 <div class="section-header">
-                    <h2 id="metrics-kpi-heading">Network Performance Summary</h2>
+                    <h2 id="metrics-kpi-heading">Live MacBook Telemetry</h2>
                 </div>
                 <div class="kpi-grid kpi-grid--five">
                     <article class="kpi-card">
-                        <span class="kpi-label">Average CPU Usage</span>
-                        <strong class="kpi-value" id="kpi-avg-cpu">--%</strong>
-                        <span class="kpi-meta">Fleet processor load</span>
+                        <span class="kpi-label">CPU Usage</span>
+                        <strong class="kpi-value" id="kpi-cpu-usage">Unavailable</strong>
+                        <span class="kpi-meta">System processor load</span>
                     </article>
                     <article class="kpi-card">
-                        <span class="kpi-label">Average Memory Usage</span>
-                        <strong class="kpi-value" id="kpi-avg-memory">--%</strong>
-                        <span class="kpi-meta">Fleet RAM utilization</span>
+                        <span class="kpi-label">Memory Usage</span>
+                        <strong class="kpi-value" id="kpi-memory-usage">Unavailable</strong>
+                        <span class="kpi-meta">macOS active + wired + compressed</span>
                     </article>
-                    <article class="kpi-card">
-                        <span class="kpi-label">Total Bandwidth</span>
-                        <strong class="kpi-value" id="kpi-total-bandwidth">-- Mbps</strong>
-                        <span class="kpi-meta">Avg: <span id="kpi-avg-bandwidth">-- Mbps</span></span>
-                    </article>
-                    <article class="kpi-card">
-                        <span class="kpi-label">Average Packet Loss</span>
-                        <strong class="kpi-value" id="kpi-avg-packet-loss">--%</strong>
-                        <span class="kpi-meta">Across monitored nodes</span>
+                    <article class="kpi-card kpi-card--online">
+                        <span class="kpi-label">Upload Throughput</span>
+                        <strong class="kpi-value" id="kpi-upload-bandwidth">Unavailable</strong>
+                        <span class="kpi-meta">Outbound counter rate</span>
                     </article>
                     <article class="kpi-card kpi-card--highlights">
-                        <span class="kpi-label">Peak Consumers</span>
-                        <div class="peak-list">
-                            <div class="peak-item">
-                                <span class="peak-key">Top CPU:</span>
-                                <span class="peak-val" id="kpi-peak-cpu-device">--</span>
-                            </div>
-                            <div class="peak-item">
-                                <span class="peak-key">Top BW:</span>
-                                <span class="peak-val" id="kpi-peak-bandwidth-device">--</span>
-                            </div>
-                        </div>
+                        <span class="kpi-label">Download Throughput</span>
+                        <strong class="kpi-value" id="kpi-download-bandwidth">Unavailable</strong>
+                        <span class="kpi-meta">Inbound counter rate</span>
+                    </article>
+                    <article class="kpi-card kpi-card--degraded">
+                        <span class="kpi-label">Packet Loss</span>
+                        <strong class="kpi-value" id="kpi-packet-loss">Unavailable</strong>
+                        <span class="kpi-meta" id="kpi-packet-loss-meta">Measured via connectivity probe</span>
                     </article>
                 </div>
             </section>
 
             <section class="charts-section" id="charts-section" aria-labelledby="charts-heading">
                 <div class="section-header">
-                    <h2 id="charts-heading">Telemetry Visualizations</h2>
+                    <h2 id="charts-heading">Rolling Telemetry Trends (Last 60 Samples)</h2>
                 </div>
                 <div class="charts-grid">
                     <article class="panel-card">
                         <div class="panel-header">
-                            <h3>Device Status Distribution</h3>
-                            <span class="panel-unit">Devices</span>
-                        </div>
-                        <div class="chart-wrapper">
-                            <canvas id="status-distribution-chart" aria-label="Device status distribution chart"></canvas>
-                            <p class="empty-state" id="status-chart-empty" hidden>No device status data available.</p>
-                        </div>
-                    </article>
-
-                    <article class="panel-card">
-                        <div class="panel-header">
-                            <h3>CPU &amp; Memory Usage</h3>
+                            <h3>CPU &amp; Memory Usage Over Time</h3>
                             <span class="panel-unit">% (0–100)</span>
                         </div>
                         <div class="chart-wrapper">
-                            <canvas id="cpu-memory-chart" aria-label="CPU and memory usage chart"></canvas>
-                            <p class="empty-state" id="cpu-memory-chart-empty" hidden>No CPU or memory telemetry available.</p>
+                            <canvas id="cpu-memory-chart" aria-label="CPU and memory usage over time chart"></canvas>
+                            <p class="empty-state" id="cpu-memory-chart-empty" hidden>No CPU or memory history available yet.</p>
                         </div>
                     </article>
 
                     <article class="panel-card">
                         <div class="panel-header">
-                            <h3>Network Bandwidth</h3>
+                            <h3>Upload &amp; Download Throughput Over Time</h3>
                             <span class="panel-unit">Mbps</span>
                         </div>
                         <div class="chart-wrapper">
-                            <canvas id="bandwidth-chart" aria-label="Network bandwidth chart"></canvas>
-                            <p class="empty-state" id="bandwidth-chart-empty" hidden>No bandwidth telemetry available.</p>
+                            <canvas id="throughput-chart" aria-label="Upload and download throughput over time chart"></canvas>
+                            <p class="empty-state" id="throughput-chart-empty" hidden>Awaiting throughput counter intervals.</p>
                         </div>
                     </article>
 
-                    <article class="panel-card">
+                    <article class="panel-card panel-card--wide">
                         <div class="panel-header">
-                            <h3>Packet Loss</h3>
+                            <h3>Packet Loss Over Time</h3>
                             <span class="panel-unit">% (0–100)</span>
                         </div>
                         <div class="chart-wrapper">
-                            <canvas id="packet-loss-chart" aria-label="Packet loss chart"></canvas>
-                            <p class="empty-state" id="packet-loss-chart-empty" hidden>No packet loss telemetry available.</p>
+                            <canvas id="packet-loss-chart" aria-label="Packet loss over time chart"></canvas>
+                            <p class="empty-state" id="packet-loss-chart-empty" hidden>Packet loss measurement is currently unavailable.</p>
                         </div>
                     </article>
                 </div>
@@ -189,77 +162,41 @@
                     <span class="panel-unit">Live threshold checks</span>
                 </div>
 
-                <div class="alerts-list" id="alerts-container">
-                    <article class="alert-item alert-item--placeholder">
-                        <div class="alert-main">
-                            <span class="severity-badge severity-badge--warning">WARNING</span>
-                            <div>
-                                <strong class="alert-title">Awaiting live alert feed</strong>
-                                <p class="alert-details">Alert details will populate from the anomaly detection service.</p>
-                            </div>
-                        </div>
-                        <span class="alert-timestamp">--</span>
-                    </article>
-                </div>
+                <div class="alerts-list" id="alerts-container"></div>
 
                 <p class="empty-state" id="alerts-empty-state" hidden>
-                    No active anomalies detected. All monitored online and degraded devices are within configured thresholds.
+                    No active anomalies detected. MacBook metrics are within configured thresholds.
                 </p>
             </section>
 
-            <section class="devices-section panel-card" id="devices-section" aria-labelledby="devices-heading">
+            <section class="devices-section panel-card" id="history-section" aria-labelledby="history-heading">
                 <div class="panel-header panel-header--wrap">
                     <div class="panel-title-group">
-                        <h2 id="devices-heading">Monitored Network Devices</h2>
-                        <span class="count-badge" id="devices-count-badge">0</span>
+                        <h2 id="history-heading">Recent Telemetry History</h2>
+                        <span class="count-badge" id="history-count-badge">0</span>
                     </div>
-
-                    <div class="table-controls">
-                        <label class="sr-only" for="device-search-input">Search devices</label>
-                        <input
-                            type="search"
-                            id="device-search-input"
-                            class="control-input"
-                            placeholder="Search by ID, name, or IP...">
-
-                        <label class="sr-only" for="device-status-filter">Filter by status</label>
-                        <select id="device-status-filter" class="control-select">
-                            <option value="ALL">All Statuses</option>
-                            <option value="ONLINE">Online</option>
-                            <option value="DEGRADED">Degraded</option>
-                            <option value="OFFLINE">Offline</option>
-                            <option value="MAINTENANCE">Maintenance</option>
-                        </select>
-                    </div>
+                    <span class="panel-unit">Latest samples (newest first)</span>
                 </div>
 
                 <div class="table-responsive">
-                    <table class="devices-table" id="devices-table">
+                    <table class="devices-table" id="history-table">
                         <thead>
                             <tr>
-                                <th scope="col">Device ID</th>
-                                <th scope="col">Device Name</th>
-                                <th scope="col">IP Address</th>
-                                <th scope="col">Status</th>
+                                <th scope="col">Timestamp</th>
+                                <th scope="col">Network Status</th>
                                 <th scope="col">CPU (%)</th>
                                 <th scope="col">Memory (%)</th>
-                                <th scope="col">Bandwidth (Mbps)</th>
+                                <th scope="col">Upload (Mbps)</th>
+                                <th scope="col">Download (Mbps)</th>
                                 <th scope="col">Packet Loss (%)</th>
-                                <th scope="col">Timestamp</th>
                             </tr>
                         </thead>
-                        <tbody id="devices-table-body">
-                            <tr>
-                                <td colspan="9" class="table-placeholder-cell">
-                                    Telemetry device rows will load here.
-                                </td>
-                            </tr>
-                        </tbody>
+                        <tbody id="history-table-body"></tbody>
                     </table>
                 </div>
 
-                <p class="empty-state" id="devices-empty-state" hidden>
-                    No devices match the current filter criteria.
+                <p class="empty-state" id="history-empty-state" hidden>
+                    No MacBook telemetry samples have been collected yet.
                 </p>
             </section>
         </main>
@@ -270,7 +207,7 @@
         <div class="modal-dialog">
             <div class="modal-header">
                 <div>
-                    <h2 id="modal-device-title">Device Details</h2>
+                    <h2 id="modal-device-title">MacBook Snapshot Details</h2>
                     <p class="modal-subtitle" id="modal-device-id">--</p>
                 </div>
                 <button type="button" class="btn btn-ghost" id="close-modal-button" aria-label="Close device details">
@@ -279,8 +216,8 @@
             </div>
 
             <div class="modal-body">
-                <div class="modal-status-row">
-                    <span class="meta-label">Operational Status</span>
+                <div class="modal-status-row" id="modal-status-row">
+                    <span class="meta-label">Network Status</span>
                     <span class="status-badge" id="modal-device-status">--</span>
                 </div>
 
@@ -290,24 +227,32 @@
                         <dd id="modal-device-name">--</dd>
                     </div>
                     <div class="detail-item">
-                        <dt>IP Address</dt>
+                        <dt>IPv4 Address</dt>
                         <dd id="modal-device-ip">--</dd>
                     </div>
                     <div class="detail-item">
                         <dt>CPU Usage</dt>
-                        <dd id="modal-device-cpu">--%</dd>
+                        <dd id="modal-device-cpu">Unavailable</dd>
                     </div>
                     <div class="detail-item">
                         <dt>Memory Usage</dt>
-                        <dd id="modal-device-memory">--%</dd>
+                        <dd id="modal-device-memory">Unavailable</dd>
                     </div>
                     <div class="detail-item">
-                        <dt>Network Bandwidth</dt>
-                        <dd id="modal-device-bandwidth">-- Mbps</dd>
+                        <dt>Upload Throughput</dt>
+                        <dd id="modal-device-upload">Unavailable</dd>
+                    </div>
+                    <div class="detail-item">
+                        <dt>Download Throughput</dt>
+                        <dd id="modal-device-download">Unavailable</dd>
+                    </div>
+                    <div class="detail-item">
+                        <dt>Combined Bandwidth</dt>
+                        <dd id="modal-device-bandwidth">Unavailable</dd>
                     </div>
                     <div class="detail-item">
                         <dt>Packet Loss</dt>
-                        <dd id="modal-device-packet-loss">--%</dd>
+                        <dd id="modal-device-packet-loss">Unavailable</dd>
                     </div>
                     <div class="detail-item detail-item--full">
                         <dt>Last Telemetry Timestamp</dt>

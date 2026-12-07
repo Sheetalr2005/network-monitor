@@ -45,7 +45,8 @@ public class HealthController {
                 applicationName,
                 loadedDevices,
                 activeAlerts,
-                Instant.now());
+                Instant.now(),
+                telemetryService.getSourceMode());
         return ResponseEntity.ok(response);
     }
 }

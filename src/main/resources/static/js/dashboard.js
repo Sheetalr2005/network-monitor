@@ -1,7 +1,8 @@
 import { fetchDashboardData, fetchDeviceById } from "./api.js";
-import { updateDeviceCharts, updateStatusChart } from "./charts.js";
+import { updateTimeSeriesCharts } from "./charts.js";
 
-const AUTO_REFRESH_INTERVAL_MS = 30000;
+const AUTO_REFRESH_INTERVAL_MS = 10000;
+const MAX_HISTORY_WINDOW = 60;
 
 const SEVERITY_PRIORITY = Object.freeze({
     CRITICAL: 0,
@@ -18,8 +19,9 @@ const METRIC_LABELS = Object.freeze({
 const ALLOWED_STATUSES = new Set(["ONLINE", "DEGRADED", "OFFLINE", "MAINTENANCE"]);
 
 const state = {
-    devices: [],
-    devicesLoadError: false,
+    activeDeviceId: null,
+    sourceMode: null,
+    lastFocusedElement: null,
     dashboardAbortController: null,
     modalAbortController: null,
     autoRefreshTimerId: null
@@ -38,41 +40,42 @@ const elements = {
     errorBannerMessage: document.getElementById("error-banner-message"),
     dismissErrorButton: document.getElementById("dismiss-error-button"),
 
-    kpiTotalDevices: document.getElementById("kpi-total-devices"),
-    kpiOnlineDevices: document.getElementById("kpi-online-devices"),
-    kpiDegradedDevices: document.getElementById("kpi-degraded-devices"),
-    kpiOfflineDevices: document.getElementById("kpi-offline-devices"),
-    kpiMaintenanceDevices: document.getElementById("kpi-maintenance-devices"),
+    macbookDeviceName: document.getElementById("macbook-device-name"),
+    macbookDeviceId: document.getElementById("macbook-device-id"),
+    macbookIpAddress: document.getElementById("macbook-ip-address"),
+    macbookNetworkStatus: document.getElementById("macbook-network-status"),
+    historyCountLabel: document.getElementById("history-count-label"),
+    inspectDeviceButton: document.getElementById("inspect-device-button"),
 
-    kpiAvgCpu: document.getElementById("kpi-avg-cpu"),
-    kpiAvgMemory: document.getElementById("kpi-avg-memory"),
-    kpiTotalBandwidth: document.getElementById("kpi-total-bandwidth"),
-    kpiAvgBandwidth: document.getElementById("kpi-avg-bandwidth"),
-    kpiAvgPacketLoss: document.getElementById("kpi-avg-packet-loss"),
-    kpiPeakCpuDevice: document.getElementById("kpi-peak-cpu-device"),
-    kpiPeakBandwidthDevice: document.getElementById("kpi-peak-bandwidth-device"),
+    kpiCpuUsage: document.getElementById("kpi-cpu-usage"),
+    kpiMemoryUsage: document.getElementById("kpi-memory-usage"),
+    kpiUploadBandwidth: document.getElementById("kpi-upload-bandwidth"),
+    kpiDownloadBandwidth: document.getElementById("kpi-download-bandwidth"),
+    kpiPacketLoss: document.getElementById("kpi-packet-loss"),
+    kpiPacketLossMeta: document.getElementById("kpi-packet-loss-meta"),
 
     alertsCountBadge: document.getElementById("alerts-count-badge"),
     alertsContainer: document.getElementById("alerts-container"),
     alertsEmptyState: document.getElementById("alerts-empty-state"),
 
-    devicesCountBadge: document.getElementById("devices-count-badge"),
-    deviceSearchInput: document.getElementById("device-search-input"),
-    deviceStatusFilter: document.getElementById("device-status-filter"),
-    devicesTableBody: document.getElementById("devices-table-body"),
-    devicesEmptyState: document.getElementById("devices-empty-state"),
+    historyCountBadge: document.getElementById("history-count-badge"),
+    historyTableBody: document.getElementById("history-table-body"),
+    historyEmptyState: document.getElementById("history-empty-state"),
 
     modalOverlay: document.getElementById("device-detail-modal"),
     modalBackdrop: document.getElementById("modal-backdrop"),
     closeModalButton: document.getElementById("close-modal-button"),
     modalDeviceTitle: document.getElementById("modal-device-title"),
     modalDeviceId: document.getElementById("modal-device-id"),
+    modalStatusRow: document.getElementById("modal-status-row"),
     modalDeviceStatus: document.getElementById("modal-device-status"),
     modalDeviceDetails: document.getElementById("modal-device-details"),
     modalDeviceName: document.getElementById("modal-device-name"),
     modalDeviceIp: document.getElementById("modal-device-ip"),
     modalDeviceCpu: document.getElementById("modal-device-cpu"),
     modalDeviceMemory: document.getElementById("modal-device-memory"),
+    modalDeviceUpload: document.getElementById("modal-device-upload"),
+    modalDeviceDownload: document.getElementById("modal-device-download"),
     modalDeviceBandwidth: document.getElementById("modal-device-bandwidth"),
     modalDevicePacketLoss: document.getElementById("modal-device-packet-loss"),
     modalDeviceTimestamp: document.getElementById("modal-device-timestamp"),
@@ -81,6 +84,9 @@ const elements = {
 
 function init() {
     bindEvents();
+    if (elements.autoRefreshToggle?.checked) {
+        startAutoRefresh();
+    }
     loadDashboard();
 }
 
@@ -96,13 +102,9 @@ function bindEvents() {
         }
     });
 
-    elements.deviceSearchInput?.addEventListener("input", renderFilteredDevices);
-    elements.deviceStatusFilter?.addEventListener("change", renderFilteredDevices);
-
-    elements.devicesTableBody?.addEventListener("click", handleTableRowInteraction);
-    elements.devicesTableBody?.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-            handleTableRowInteraction(event);
+    elements.inspectDeviceButton?.addEventListener("click", () => {
+        if (state.activeDeviceId) {
+            openDeviceModal(state.activeDeviceId);
         }
     });
 
@@ -113,20 +115,6 @@ function bindEvents() {
             closeDeviceModal();
         }
     });
-}
-
-function handleTableRowInteraction(event) {
-    const row = event.target.closest("tr[data-device-id]");
-    if (!row) {
-        return;
-    }
-    if (event.type === "keydown") {
-        event.preventDefault();
-    }
-    const deviceId = row.dataset.deviceId;
-    if (deviceId) {
-        openDeviceModal(deviceId);
-    }
 }
 
 function startAutoRefresh() {
@@ -160,9 +148,18 @@ async function loadDashboard() {
 
         const errors = [];
         applyHealthResult(results.health, errors);
-        applyStatisticsResult(results.statistics, errors);
-        applyDevicesResult(results.devices, errors);
-        applyAlertsResult(results.alerts, errors);
+
+        const historyEntries = extractHistoryEntries(results.history);
+        const hasHistorySamples = historyEntries.length > 0;
+        const hasMultiDeviceSamplePayload = results.devices.status === "fulfilled"
+            && Array.isArray(results.devices.value)
+            && results.devices.value.length > 1;
+        const blockSampleData = (state.sourceMode !== null && state.sourceMode !== "macos")
+            || hasMultiDeviceSamplePayload;
+
+        applyMacBookSnapshotResult(results.devices, errors, { blockSampleData, hasHistorySamples });
+        applyHistoryResult(results.history, historyEntries, errors, { blockSampleData });
+        applyAlertsResult(results.alerts, errors, { blockSampleData });
 
         if (errors.length > 0) {
             showErrorBanner("Partial or failed telemetry refresh", errors.join(" "));
@@ -195,6 +192,9 @@ function applyHealthResult(result, errors) {
     }
 
     const health = result.value || {};
+    state.sourceMode = typeof health.sourceMode === "string" && health.sourceMode.trim() !== ""
+        ? health.sourceMode.trim().toLowerCase()
+        : null;
     const statusValue = typeof health.status === "string" ? health.status.toUpperCase() : "UNKNOWN";
     const isUp = statusValue === "UP";
 
@@ -219,154 +219,166 @@ function setHealthStatus(level, label, timestamp) {
         elements.healthText.textContent = label;
     }
     if (elements.lastUpdatedTime) {
-        elements.lastUpdatedTime.textContent = timestamp ? formatTimestamp(timestamp) : formatTimestamp(new Date().toISOString());
+        elements.lastUpdatedTime.textContent = timestamp ? formatTimestamp(timestamp) : "--";
     }
 }
 
-function applyStatisticsResult(result, errors) {
+function applyMacBookSnapshotResult(result, errors, { blockSampleData = false, hasHistorySamples = false } = {}) {
     if (result.status !== "fulfilled") {
-        resetStatisticsCards();
-        updateStatusChart(null);
+        resetMacBookCards("MacBook telemetry currently unavailable");
         if (result.reason?.code !== "ABORTED") {
-            errors.push(`Statistics: ${result.reason?.message || "Unable to load statistics."}`);
+            errors.push(`Telemetry: ${result.reason?.message || "Unable to load MacBook snapshot."}`);
         }
         return;
     }
 
-    const stats = result.value || {};
-    updateStatusChart(stats);
-    setText(elements.kpiTotalDevices, formatInteger(stats.totalDevices));
-    setText(elements.kpiOnlineDevices, formatInteger(stats.onlineDevices));
-    setText(elements.kpiDegradedDevices, formatInteger(stats.degradedDevices));
-    setText(elements.kpiOfflineDevices, formatInteger(stats.offlineDevices));
-    setText(elements.kpiMaintenanceDevices, formatInteger(stats.maintenanceDevices));
+    if (blockSampleData) {
+        resetMacBookCards("Waiting for live MacBook telemetry (sample mode active)");
+        return;
+    }
 
-    setText(elements.kpiAvgCpu, formatNumber(stats.averageCpuUsage, 1, "%"));
-    setText(elements.kpiAvgMemory, formatNumber(stats.averageMemoryUsage, 1, "%"));
-    setText(elements.kpiTotalBandwidth, formatNumber(stats.totalNetworkBandwidth, 1, " Mbps"));
-    setText(elements.kpiAvgBandwidth, formatNumber(stats.averageNetworkBandwidth, 1, " Mbps"));
-    setText(elements.kpiAvgPacketLoss, formatNumber(stats.averagePacketLoss, 2, "%"));
+    const devices = Array.isArray(result.value)
+        ? result.value.filter((item) => item && typeof item === "object")
+        : [];
+    const macbook = devices[0] || null;
 
-    setText(
-        elements.kpiPeakCpuDevice,
-        formatPeakDevice(stats.highestCpuDevice, (d) => formatNumber(d.cpuUsage, 1, "%"))
-    );
-    setText(
-        elements.kpiPeakBandwidthDevice,
-        formatPeakDevice(stats.highestBandwidthDevice, (d) => formatNumber(d.networkBandwidth, 1, " Mbps"))
-    );
+    if (!macbook) {
+        const emptyMessage = hasHistorySamples
+            ? "MacBook telemetry currently unavailable"
+            : "Waiting for live MacBook telemetry";
+        resetMacBookCards(emptyMessage);
+        return;
+    }
+
+    state.activeDeviceId = typeof macbook.deviceId === "string" && macbook.deviceId.trim() !== ""
+        ? macbook.deviceId
+        : null;
+
+    setText(elements.macbookDeviceName, macbook.deviceName || "MacBook");
+    setText(elements.macbookDeviceId, state.activeDeviceId || "--");
+    setText(elements.macbookIpAddress, macbook.ipAddress || "Unavailable");
+    applyStatusBadge(elements.macbookNetworkStatus, macbook.deviceStatus);
+
+    if (elements.inspectDeviceButton) {
+        elements.inspectDeviceButton.disabled = state.activeDeviceId === null;
+    }
+
+    applyMetricCard(elements.kpiCpuUsage, macbook.cpuUsage, 1, "%");
+    applyMetricCard(elements.kpiMemoryUsage, macbook.memoryUsage, 1, "%");
+    applyMetricCard(elements.kpiUploadBandwidth, macbook.uploadBandwidthMbps, 2, " Mbps");
+    applyMetricCard(elements.kpiDownloadBandwidth, macbook.downloadBandwidthMbps, 2, " Mbps");
+    applyMetricCard(elements.kpiPacketLoss, macbook.packetLoss, 2, "%");
+
+    if (elements.kpiPacketLossMeta) {
+        if (isFiniteNumber(macbook.packetLoss)) {
+            elements.kpiPacketLossMeta.textContent = "Measured via connectivity probe";
+        } else if (String(macbook.deviceStatus || "").toUpperCase() === "OFFLINE") {
+            elements.kpiPacketLossMeta.textContent = "Unavailable while interface is offline";
+        } else {
+            elements.kpiPacketLossMeta.textContent = "Unavailable (probe disabled or blocked)";
+        }
+    }
 }
 
-function resetStatisticsCards() {
-    setText(elements.kpiTotalDevices, "--");
-    setText(elements.kpiOnlineDevices, "--");
-    setText(elements.kpiDegradedDevices, "--");
-    setText(elements.kpiOfflineDevices, "--");
-    setText(elements.kpiMaintenanceDevices, "--");
-    setText(elements.kpiAvgCpu, "--%");
-    setText(elements.kpiAvgMemory, "--%");
-    setText(elements.kpiTotalBandwidth, "-- Mbps");
-    setText(elements.kpiAvgBandwidth, "-- Mbps");
-    setText(elements.kpiAvgPacketLoss, "--%");
-    setText(elements.kpiPeakCpuDevice, "--");
-    setText(elements.kpiPeakBandwidthDevice, "--");
+function resetMacBookCards(message) {
+    state.activeDeviceId = null;
+    setText(elements.macbookDeviceName, message);
+    setText(elements.macbookDeviceId, "--");
+    setText(elements.macbookIpAddress, "--");
+    applyStatusBadge(elements.macbookNetworkStatus, null);
+    if (elements.inspectDeviceButton) {
+        elements.inspectDeviceButton.disabled = true;
+    }
+    applyMetricCard(elements.kpiCpuUsage, null, 1, "%");
+    applyMetricCard(elements.kpiMemoryUsage, null, 1, "%");
+    applyMetricCard(elements.kpiUploadBandwidth, null, 2, " Mbps");
+    applyMetricCard(elements.kpiDownloadBandwidth, null, 2, " Mbps");
+    applyMetricCard(elements.kpiPacketLoss, null, 2, "%");
+    setText(elements.kpiPacketLossMeta, "Measured via connectivity probe");
 }
 
-function applyDevicesResult(result, errors) {
+function applyMetricCard(element, value, decimals, suffix) {
+    if (!element) {
+        return;
+    }
+    if (isFiniteNumber(value)) {
+        element.classList.remove("kpi-value--unavailable");
+        element.textContent = `${value.toFixed(decimals)}${suffix}`;
+    } else {
+        element.classList.add("kpi-value--unavailable");
+        element.textContent = "Unavailable";
+    }
+}
+
+function extractHistoryEntries(result) {
+    if (result.status !== "fulfilled" || !Array.isArray(result.value)) {
+        return [];
+    }
+    return result.value.filter((item) => item && typeof item === "object");
+}
+
+function applyHistoryResult(result, entries, errors, { blockSampleData = false } = {}) {
     if (result.status !== "fulfilled") {
-        state.devices = [];
-        state.devicesLoadError = true;
-        updateDeviceCharts([]);
+        updateTimeSeriesCharts([]);
+        renderHistoryTable([], true);
+        setText(elements.historyCountLabel, `0 / ${MAX_HISTORY_WINDOW}`);
+        setText(elements.historyCountBadge, "0");
         if (result.reason?.code !== "ABORTED") {
-            errors.push(`Devices: ${result.reason?.message || "Unable to load devices."}`);
+            errors.push(`History: ${result.reason?.message || "Unable to load telemetry history."}`);
         }
-        renderFilteredDevices();
         return;
     }
 
-    state.devices = Array.isArray(result.value) ? result.value : [];
-    state.devicesLoadError = false;
-    updateDeviceCharts(state.devices);
-    renderFilteredDevices();
+    const safeEntries = blockSampleData ? [] : entries;
+    setText(elements.historyCountLabel, `${safeEntries.length} / ${MAX_HISTORY_WINDOW}`);
+    setText(elements.historyCountBadge, String(safeEntries.length));
+    updateTimeSeriesCharts(safeEntries);
+    renderHistoryTable(safeEntries, false);
 }
 
-function renderFilteredDevices() {
-    if (!elements.devicesTableBody) {
+function renderHistoryTable(entries, hasError) {
+    if (!elements.historyTableBody) {
         return;
     }
 
-    const searchTerm = (elements.deviceSearchInput?.value || "").trim().toLowerCase();
-    const selectedStatus = (elements.deviceStatusFilter?.value || "ALL").toUpperCase();
+    clearChildren(elements.historyTableBody);
 
-    const filtered = state.devices.filter((device) => {
-        if (!device || typeof device !== "object") {
-            return false;
-        }
-        const statusMatches = selectedStatus === "ALL"
-            || String(device.deviceStatus || "").toUpperCase() === selectedStatus;
-        if (!statusMatches) {
-            return false;
-        }
-        if (searchTerm === "") {
-            return true;
-        }
-        const searchable = [device.deviceId, device.deviceName, device.ipAddress]
-            .filter((val) => typeof val === "string")
-            .join(" ")
-            .toLowerCase();
-        return searchable.includes(searchTerm);
-    });
-
-    clearChildren(elements.devicesTableBody);
-    setText(elements.devicesCountBadge, String(filtered.length));
-
-    if (filtered.length === 0) {
-        if (elements.devicesEmptyState) {
-            if (state.devicesLoadError) {
-                elements.devicesEmptyState.textContent = "Unable to load network devices at this time.";
-            } else if (state.devices.length === 0) {
-                elements.devicesEmptyState.textContent = "No network telemetry devices are currently loaded.";
-            } else {
-                elements.devicesEmptyState.textContent = "No devices match the current filter criteria.";
-            }
-            elements.devicesEmptyState.hidden = false;
+    if (entries.length === 0) {
+        if (elements.historyEmptyState) {
+            elements.historyEmptyState.textContent = hasError
+                ? "Unable to load MacBook telemetry history at this time."
+                : "No MacBook telemetry samples have been collected yet.";
+            elements.historyEmptyState.hidden = false;
         }
         return;
     }
 
-    if (elements.devicesEmptyState) {
-        elements.devicesEmptyState.hidden = true;
+    if (elements.historyEmptyState) {
+        elements.historyEmptyState.hidden = true;
     }
 
     const fragment = document.createDocumentFragment();
-    for (const device of filtered) {
-        fragment.appendChild(createDeviceRow(device));
+    const newestFirst = [...entries].reverse();
+    for (const entry of newestFirst) {
+        fragment.appendChild(createHistoryRow(entry));
     }
-    elements.devicesTableBody.appendChild(fragment);
+    elements.historyTableBody.appendChild(fragment);
 }
 
-function createDeviceRow(device) {
+function createHistoryRow(entry) {
     const row = document.createElement("tr");
-    if (typeof device.deviceId === "string" && device.deviceId.trim() !== "") {
-        row.dataset.deviceId = device.deviceId;
-        row.tabIndex = 0;
-        row.setAttribute("role", "button");
-        row.setAttribute("aria-label", `Inspect device ${device.deviceId}`);
-    }
 
-    row.appendChild(createTextCell(device.deviceId || "--"));
-    row.appendChild(createTextCell(device.deviceName || "--"));
-    row.appendChild(createTextCell(device.ipAddress || "--"));
+    row.appendChild(createTextCell(formatTimestamp(entry.timestamp)));
 
     const statusCell = document.createElement("td");
-    statusCell.appendChild(createStatusBadge(device.deviceStatus));
+    statusCell.appendChild(createStatusBadge(entry.deviceStatus));
     row.appendChild(statusCell);
 
-    row.appendChild(createTextCell(formatNumber(device.cpuUsage, 1, "%")));
-    row.appendChild(createTextCell(formatNumber(device.memoryUsage, 1, "%")));
-    row.appendChild(createTextCell(formatNumber(device.networkBandwidth, 1, " Mbps")));
-    row.appendChild(createTextCell(formatNumber(device.packetLoss, 2, "%")));
-    row.appendChild(createTextCell(formatTimestamp(device.timestamp)));
+    row.appendChild(createMetricCell(entry.cpuUsage, 1, "%"));
+    row.appendChild(createMetricCell(entry.memoryUsage, 1, "%"));
+    row.appendChild(createMetricCell(entry.uploadBandwidthMbps, 2, " Mbps"));
+    row.appendChild(createMetricCell(entry.downloadBandwidthMbps, 2, " Mbps"));
+    row.appendChild(createMetricCell(entry.packetLoss, 2, "%"));
 
     return row;
 }
@@ -377,7 +389,18 @@ function createTextCell(text) {
     return cell;
 }
 
-function applyAlertsResult(result, errors) {
+function createMetricCell(value, decimals, suffix) {
+    const cell = document.createElement("td");
+    if (isFiniteNumber(value)) {
+        cell.textContent = `${value.toFixed(decimals)}${suffix}`;
+    } else {
+        cell.className = "metric-unavailable";
+        cell.textContent = "Unavailable";
+    }
+    return cell;
+}
+
+function applyAlertsResult(result, errors, { blockSampleData = false } = {}) {
     if (!elements.alertsContainer) {
         return;
     }
@@ -395,6 +418,17 @@ function applyAlertsResult(result, errors) {
         return;
     }
 
+    if (blockSampleData) {
+        clearChildren(elements.alertsContainer);
+        setText(elements.alertsCountBadge, "0");
+        if (elements.alertsEmptyState) {
+            elements.alertsEmptyState.textContent =
+                "Live MacBook monitoring is inactive while backend runs in sample mode.";
+            elements.alertsEmptyState.hidden = false;
+        }
+        return;
+    }
+
     const alerts = Array.isArray(result.value) ? [...result.value] : [];
     alerts.sort((a, b) => {
         const rankA = SEVERITY_PRIORITY[String(a?.severity || "").toUpperCase()] ?? 99;
@@ -408,7 +442,7 @@ function applyAlertsResult(result, errors) {
     if (alerts.length === 0) {
         if (elements.alertsEmptyState) {
             elements.alertsEmptyState.textContent =
-                "No active anomalies detected. All monitored online and degraded devices are within configured thresholds.";
+                "No active anomalies detected. MacBook metrics are within configured thresholds.";
             elements.alertsEmptyState.hidden = false;
         }
         return;
@@ -443,8 +477,9 @@ function createAlertCard(alert) {
     const title = document.createElement("strong");
     title.className = "alert-title";
     const metricLabel = METRIC_LABELS[alert?.metric] || String(alert?.metric || "Metric");
-    const deviceLabel = [alert?.deviceName, alert?.deviceId].filter(Boolean).join(" (") + (alert?.deviceId && alert?.deviceName ? ")" : "");
-    title.textContent = `${deviceLabel || "Unknown Device"} — ${metricLabel}`;
+    const deviceLabel = [alert?.deviceName, alert?.deviceId].filter(Boolean).join(" (")
+        + (alert?.deviceId && alert?.deviceName ? ")" : "");
+    title.textContent = `${deviceLabel || "MacBook"} — ${metricLabel}`;
 
     const details = document.createElement("p");
     details.className = "alert-details";
@@ -477,6 +512,7 @@ async function openDeviceModal(deviceId) {
     const controller = new AbortController();
     state.modalAbortController = controller;
 
+    state.lastFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     showModalLoading(deviceId);
 
     try {
@@ -504,19 +540,24 @@ function showModalLoading(deviceId) {
     if (elements.modalErrorState) {
         elements.modalErrorState.hidden = true;
     }
+    if (elements.modalStatusRow) {
+        elements.modalStatusRow.hidden = false;
+    }
     if (elements.modalDeviceDetails) {
         elements.modalDeviceDetails.hidden = false;
     }
 
-    setText(elements.modalDeviceTitle, "Loading Device...");
+    setText(elements.modalDeviceTitle, "Loading Snapshot...");
     setText(elements.modalDeviceId, deviceId);
     applyStatusBadge(elements.modalDeviceStatus, null);
     setText(elements.modalDeviceName, "Loading...");
     setText(elements.modalDeviceIp, "--");
-    setText(elements.modalDeviceCpu, "--%");
-    setText(elements.modalDeviceMemory, "--%");
-    setText(elements.modalDeviceBandwidth, "-- Mbps");
-    setText(elements.modalDevicePacketLoss, "--%");
+    setText(elements.modalDeviceCpu, "--");
+    setText(elements.modalDeviceMemory, "--");
+    setText(elements.modalDeviceUpload, "--");
+    setText(elements.modalDeviceDownload, "--");
+    setText(elements.modalDeviceBandwidth, "--");
+    setText(elements.modalDevicePacketLoss, "--");
     setText(elements.modalDeviceTimestamp, "--");
 
     elements.closeModalButton?.focus();
@@ -531,25 +572,32 @@ function populateDeviceModal(device) {
     if (elements.modalErrorState) {
         elements.modalErrorState.hidden = true;
     }
+    if (elements.modalStatusRow) {
+        elements.modalStatusRow.hidden = false;
+    }
     if (elements.modalDeviceDetails) {
         elements.modalDeviceDetails.hidden = false;
     }
 
-    setText(elements.modalDeviceTitle, device.deviceName || "Device Details");
+    setText(elements.modalDeviceTitle, device.deviceName || "MacBook Snapshot Details");
     setText(elements.modalDeviceId, device.deviceId || "--");
     applyStatusBadge(elements.modalDeviceStatus, device.deviceStatus);
     setText(elements.modalDeviceName, device.deviceName || "--");
     setText(elements.modalDeviceIp, device.ipAddress || "--");
-    setText(elements.modalDeviceCpu, formatNumber(device.cpuUsage, 1, "%"));
-    setText(elements.modalDeviceMemory, formatNumber(device.memoryUsage, 1, "%"));
-    setText(elements.modalDeviceBandwidth, formatNumber(device.networkBandwidth, 1, " Mbps"));
-    setText(elements.modalDevicePacketLoss, formatNumber(device.packetLoss, 2, "%"));
+    setText(elements.modalDeviceCpu, formatMetricOrUnavailable(device.cpuUsage, 1, "%"));
+    setText(elements.modalDeviceMemory, formatMetricOrUnavailable(device.memoryUsage, 1, "%"));
+    setText(elements.modalDeviceUpload, formatMetricOrUnavailable(device.uploadBandwidthMbps, 2, " Mbps"));
+    setText(elements.modalDeviceDownload, formatMetricOrUnavailable(device.downloadBandwidthMbps, 2, " Mbps"));
+    setText(elements.modalDeviceBandwidth, formatMetricOrUnavailable(device.networkBandwidth, 2, " Mbps"));
+    setText(elements.modalDevicePacketLoss, formatMetricOrUnavailable(device.packetLoss, 2, "%"));
     setText(elements.modalDeviceTimestamp, formatTimestamp(device.timestamp));
 }
 
 function showModalError(message) {
-    setText(elements.modalDeviceTitle, "Device Details Unavailable");
-    applyStatusBadge(elements.modalDeviceStatus, null);
+    setText(elements.modalDeviceTitle, "Snapshot Details Unavailable");
+    if (elements.modalStatusRow) {
+        elements.modalStatusRow.hidden = true;
+    }
     if (elements.modalDeviceDetails) {
         elements.modalDeviceDetails.hidden = true;
     }
@@ -568,6 +616,8 @@ function closeDeviceModal() {
         elements.modalOverlay.hidden = true;
     }
     document.body.style.overflow = "";
+    state.lastFocusedElement?.focus();
+    state.lastFocusedElement = null;
 }
 
 function createStatusBadge(status) {
@@ -586,7 +636,7 @@ function applyStatusBadge(badgeElement, status) {
         badgeElement.textContent = normalized;
     } else {
         badgeElement.className = "status-badge status-badge--maintenance";
-        badgeElement.textContent = "--";
+        badgeElement.textContent = "UNAVAILABLE";
     }
 }
 
@@ -605,32 +655,22 @@ function hideErrorBanner() {
     }
 }
 
-function formatPeakDevice(device, metricFormatter) {
-    if (!device || typeof device !== "object") {
-        return "--";
-    }
-    const name = device.deviceName || device.deviceId || "Unknown";
-    return `${name} (${metricFormatter(device)})`;
-}
-
 function formatMetricValue(metric, value) {
     if (metric === "NETWORK_BANDWIDTH") {
-        return formatNumber(value, 1, " Mbps");
+        return formatMetricOrUnavailable(value, 2, " Mbps");
     }
     const decimals = metric === "PACKET_LOSS" ? 2 : 1;
-    return formatNumber(value, decimals, "%");
+    return formatMetricOrUnavailable(value, decimals, "%");
 }
 
-function formatInteger(value) {
-    return typeof value === "number" && Number.isFinite(value)
-        ? String(Math.trunc(value))
-        : "--";
-}
-
-function formatNumber(value, decimals = 1, suffix = "") {
-    return typeof value === "number" && Number.isFinite(value)
+function formatMetricOrUnavailable(value, decimals, suffix) {
+    return isFiniteNumber(value)
         ? `${value.toFixed(decimals)}${suffix}`
-        : `--${suffix}`;
+        : "Unavailable";
+}
+
+function isFiniteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value);
 }
 
 function formatTimestamp(isoString) {
