@@ -11,12 +11,17 @@ import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.scheduling.annotation.Scheduled;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -441,6 +446,88 @@ class MacOsTelemetryCollectorServiceTest {
         assertThat(telemetryService.getRecentHistory(60)).hasSize(2);
         assertThat(telemetryService.getRecentHistory(60).get(0).getTimestamp()).isEqualTo(FIXED_TIME);
         assertThat(telemetryService.getRecentHistory(60).get(1).getTimestamp()).isEqualTo(recoveryTime);
+    }
+
+    @Test
+    void schedulerUsesFixedRateTenSecondIntervalAndSkipsOverlappingCollections() throws Exception {
+        Scheduled scheduled = MacOsTelemetryScheduler.class
+                .getMethod("pollMacBookTelemetry")
+                .getAnnotation(Scheduled.class);
+
+        assertThat(scheduled).isNotNull();
+        assertThat(scheduled.fixedRateString()).isEqualTo("${telemetry.macbook.collection-interval-ms:10000}");
+        assertThat(scheduled.initialDelayString()).isEqualTo("${telemetry.macbook.collection-interval-ms:10000}");
+        assertThat(scheduled.fixedDelayString()).isEmpty();
+
+        TelemetryService telemetryService = new TelemetryService(JsonMapper.builder().build(), validator, "macos");
+        CountDownLatch firstPollStarted = new CountDownLatch(1);
+        CountDownLatch allowFirstPollToFinish = new CountDownLatch(1);
+        AtomicInteger totalCalls = new AtomicInteger();
+        AtomicInteger concurrentCalls = new AtomicInteger();
+        AtomicInteger maxConcurrentCalls = new AtomicInteger();
+
+        MacOsTelemetryCollectorService slowCollector = new MacOsTelemetryCollectorService(
+                defaultProperties(),
+                command -> switch (command.get(0)) {
+                    case "sysctl" -> new CommandResult(true, 0, SAMPLE_MEMSIZE);
+                    case "vm_stat" -> new CommandResult(true, 0, SAMPLE_VM_STAT);
+                    case "ifconfig" -> new CommandResult(true, 0, ACTIVE_IFCONFIG);
+                    case "netstat" -> new CommandResult(true, 0, netstatOutput(1000L, 1000L));
+                    case "ping" -> new CommandResult(true, 0, "3 packets transmitted, 3 packets received, 0.0% packet loss\n");
+                    default -> new CommandResult(false, 1, "");
+                },
+                () -> 0.25,
+                () -> 1_000_000_000L,
+                () -> "Sheetals-MacBook-Air.local",
+                Clock.fixed(FIXED_TIME, ZoneOffset.UTC)) {
+            @Override
+            public synchronized TelemetryRecord collectSnapshot() {
+                int callNumber = totalCalls.incrementAndGet();
+                int active = concurrentCalls.incrementAndGet();
+                maxConcurrentCalls.accumulateAndGet(active, Math::max);
+                try {
+                    if (callNumber == 1) {
+                        firstPollStarted.countDown();
+                        if (!allowFirstPollToFinish.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Timed out waiting to release slow poll");
+                        }
+                    }
+                    return super.collectSnapshot();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted during slow poll", ex);
+                } finally {
+                    concurrentCalls.decrementAndGet();
+                }
+            }
+        };
+
+        MacOsTelemetryScheduler scheduler = new MacOsTelemetryScheduler(slowCollector, telemetryService);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            var slowFuture = executor.submit(scheduler::pollMacBookTelemetry);
+            assertThat(firstPollStarted.await(3, TimeUnit.SECONDS)).isTrue();
+
+            // Trigger an overlapping invocation while the slow collection is still running
+            var overlappingFuture = executor.submit(scheduler::pollMacBookTelemetry);
+            overlappingFuture.get(2, TimeUnit.SECONDS);
+
+            assertThat(totalCalls.get()).isEqualTo(1);
+            assertThat(maxConcurrentCalls.get()).isEqualTo(1);
+
+            allowFirstPollToFinish.countDown();
+            slowFuture.get(3, TimeUnit.SECONDS);
+
+            assertThat(telemetryService.getRecentHistory(60)).hasSize(1);
+
+            // Once finished, subsequent polls proceed normally
+            scheduler.pollMacBookTelemetry();
+            assertThat(totalCalls.get()).isEqualTo(2);
+            assertThat(telemetryService.getRecentHistory(60)).hasSize(2);
+        } finally {
+            allowFirstPollToFinish.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private MacBookMonitoringProperties defaultProperties() {
