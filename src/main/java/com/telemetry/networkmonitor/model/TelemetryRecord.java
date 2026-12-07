@@ -1,5 +1,6 @@
 package com.telemetry.networkmonitor.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.telemetry.networkmonitor.validation.FiniteNumber;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -48,6 +49,22 @@ public class TelemetryRecord {
     @FiniteNumber(message = "Network bandwidth must be a finite number")
     @DecimalMin(value = "0.0", message = "Network bandwidth must be non-negative")
     private Double networkBandwidth;
+
+    /**
+     * Optional upload throughput in Mbps when directional counters are available.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @FiniteNumber(message = "Upload bandwidth must be a finite number")
+    @DecimalMin(value = "0.0", message = "Upload bandwidth must be non-negative")
+    private Double uploadBandwidthMbps;
+
+    /**
+     * Optional download throughput in Mbps when directional counters are available.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @FiniteNumber(message = "Download bandwidth must be a finite number")
+    @DecimalMin(value = "0.0", message = "Download bandwidth must be non-negative")
+    private Double downloadBandwidthMbps;
 
     @NotNull(message = "Packet loss must not be null")
     @DecimalMin(value = "0.0", message = "Packet loss must be at least 0.0%")
@@ -137,6 +154,22 @@ public class TelemetryRecord {
         this.networkBandwidth = networkBandwidth;
     }
 
+    public Double getUploadBandwidthMbps() {
+        return uploadBandwidthMbps;
+    }
+
+    public void setUploadBandwidthMbps(Double uploadBandwidthMbps) {
+        this.uploadBandwidthMbps = uploadBandwidthMbps;
+    }
+
+    public Double getDownloadBandwidthMbps() {
+        return downloadBandwidthMbps;
+    }
+
+    public void setDownloadBandwidthMbps(Double downloadBandwidthMbps) {
+        this.downloadBandwidthMbps = downloadBandwidthMbps;
+    }
+
     public Double getPacketLoss() {
         return packetLoss;
     }
@@ -168,6 +201,8 @@ public class TelemetryRecord {
                 && Objects.equals(cpuUsage, that.cpuUsage)
                 && Objects.equals(memoryUsage, that.memoryUsage)
                 && Objects.equals(networkBandwidth, that.networkBandwidth)
+                && Objects.equals(uploadBandwidthMbps, that.uploadBandwidthMbps)
+                && Objects.equals(downloadBandwidthMbps, that.downloadBandwidthMbps)
                 && Objects.equals(packetLoss, that.packetLoss)
                 && deviceStatus == that.deviceStatus;
     }
@@ -182,6 +217,8 @@ public class TelemetryRecord {
                 cpuUsage,
                 memoryUsage,
                 networkBandwidth,
+                uploadBandwidthMbps,
+                downloadBandwidthMbps,
                 packetLoss,
                 deviceStatus);
     }
@@ -196,6 +233,8 @@ public class TelemetryRecord {
                 + ", cpuUsage=" + cpuUsage
                 + ", memoryUsage=" + memoryUsage
                 + ", networkBandwidth=" + networkBandwidth
+                + ", uploadBandwidthMbps=" + uploadBandwidthMbps
+                + ", downloadBandwidthMbps=" + downloadBandwidthMbps
                 + ", packetLoss=" + packetLoss
                 + ", deviceStatus=" + deviceStatus
                 + '}';

@@ -1,5 +1,6 @@
 package com.telemetry.networkmonitor.service;
 
+import com.telemetry.networkmonitor.dto.TelemetryHistoryEntry;
 import com.telemetry.networkmonitor.exception.TelemetryIngestionException;
 import com.telemetry.networkmonitor.model.TelemetryRecord;
 import jakarta.annotation.PostConstruct;
@@ -7,6 +8,8 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -15,8 +18,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -31,23 +36,54 @@ public class TelemetryService {
     private static final Logger log = LoggerFactory.getLogger(TelemetryService.class);
 
     public static final String DEFAULT_SAMPLE_RESOURCE = "data/sample-telemetry.json";
+    public static final String SAMPLE_SOURCE_MODE = "sample";
+    public static final String MACOS_SOURCE_MODE = "macos";
+    public static final int MAX_HISTORY_SAMPLES = 60;
     private static final TypeReference<List<TelemetryRecord>> TELEMETRY_LIST_TYPE = new TypeReference<>() {};
 
     private final ObjectMapper objectMapper;
     private final Validator validator;
+    private final String sourceMode;
     private final AtomicReference<List<TelemetryRecord>> telemetryRecords = new AtomicReference<>(List.of());
+    private final Deque<TelemetryHistoryEntry> telemetryHistory = new ArrayDeque<>(MAX_HISTORY_SAMPLES);
+    private final Object historyLock = new Object();
 
     public TelemetryService(ObjectMapper objectMapper, Validator validator) {
+        this(objectMapper, validator, SAMPLE_SOURCE_MODE);
+    }
+
+    @Autowired
+    public TelemetryService(
+            ObjectMapper objectMapper,
+            Validator validator,
+            @Value("${telemetry.source.mode:sample}") String sourceMode) {
         this.objectMapper = Objects.requireNonNull(objectMapper, "ObjectMapper must not be null");
         this.validator = Objects.requireNonNull(validator, "Validator must not be null");
+        this.sourceMode = normalizeAndValidateSourceMode(sourceMode);
+    }
+
+    private String normalizeAndValidateSourceMode(String rawSourceMode) {
+        if (rawSourceMode == null || rawSourceMode.isBlank()) {
+            throw new IllegalStateException("telemetry.source.mode must not be blank; expected 'sample' or 'macos'");
+        }
+        String normalized = rawSourceMode.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!SAMPLE_SOURCE_MODE.equals(normalized) && !MACOS_SOURCE_MODE.equals(normalized)) {
+            throw new IllegalStateException(
+                    "Invalid telemetry.source.mode '" + rawSourceMode + "'; expected 'sample' or 'macos'");
+        }
+        return normalized;
     }
 
     /**
-     * Loads the default sample telemetry dataset when the application starts.
+     * Loads the default sample telemetry dataset at startup when running in {@code sample} mode.
      */
     @PostConstruct
     public void init() {
-        loadDefaultTelemetry();
+        if (SAMPLE_SOURCE_MODE.equalsIgnoreCase(sourceMode)) {
+            loadDefaultTelemetry();
+        } else {
+            log.info("TelemetryService initialized in '{}' mode; skipping static sample JSON preload", sourceMode);
+        }
     }
 
     /**
@@ -101,10 +137,102 @@ public class TelemetryService {
     }
 
     /**
+     * Returns the validated telemetry source mode ({@code sample} or {@code macos}).
+     */
+    public String getSourceMode() {
+        return sourceMode;
+    }
+
+    /**
      * Returns an unmodifiable snapshot of the currently loaded telemetry records.
      */
     public List<TelemetryRecord> getLoadedRecords() {
         return telemetryRecords.get();
+    }
+
+    /**
+     * Atomically replaces the active in-memory telemetry snapshot with validated live records.
+     * Used by real-time host collectors where optional metrics may be {@code null} when unavailable.
+     *
+     * @param records non-null list of live telemetry records
+     */
+    public void updateLiveRecords(List<TelemetryRecord> records) {
+        Objects.requireNonNull(records, "Telemetry records must not be null");
+        validateLiveRecords(records);
+        replaceRecords(List.copyOf(records));
+    }
+
+    /**
+     * Validates a live MacBook telemetry sample, updates the active snapshot, and appends the
+     * sample to the rolling {@value #MAX_HISTORY_SAMPLES}-sample history when running in {@code macos} mode.
+     *
+     * @param sample live MacBook telemetry snapshot
+     */
+    public void recordMacBookSample(TelemetryRecord sample) {
+        Objects.requireNonNull(sample, "Telemetry sample must not be null");
+        validateLiveRecords(List.of(sample));
+        replaceRecords(List.of(sample));
+
+        if (!MACOS_SOURCE_MODE.equalsIgnoreCase(sourceMode)) {
+            return;
+        }
+
+        TelemetryHistoryEntry entry = TelemetryHistoryEntry.fromRecord(sample);
+        synchronized (historyLock) {
+            if (telemetryHistory.size() >= MAX_HISTORY_SAMPLES) {
+                telemetryHistory.removeFirst();
+            }
+            telemetryHistory.addLast(entry);
+        }
+    }
+
+    /**
+     * Returns up to {@code limit} most recent MacBook telemetry history entries in chronological order
+     * (oldest to newest).
+     *
+     * @param limit requested maximum number of samples (must be between 1 and {@value #MAX_HISTORY_SAMPLES})
+     * @return immutable chronological list of history entries
+     */
+    public List<TelemetryHistoryEntry> getRecentHistory(int limit) {
+        if (limit < 1 || limit > MAX_HISTORY_SAMPLES) {
+            throw new IllegalArgumentException(
+                    "History limit must be between 1 and " + MAX_HISTORY_SAMPLES);
+        }
+
+        synchronized (historyLock) {
+            int size = telemetryHistory.size();
+            if (size == 0) {
+                return List.of();
+            }
+            int skip = Math.max(0, size - limit);
+            List<TelemetryHistoryEntry> result = new ArrayList<>(Math.min(size, limit));
+            int index = 0;
+            for (TelemetryHistoryEntry entry : telemetryHistory) {
+                if (index >= skip) {
+                    result.add(entry);
+                }
+                index++;
+            }
+            return List.copyOf(result);
+        }
+    }
+
+    private void validateLiveRecords(List<TelemetryRecord> records) {
+        List<String> errors = new ArrayList<>();
+        for (int index = 0; index < records.size(); index++) {
+            TelemetryRecord record = records.get(index);
+            if (record == null) {
+                errors.add("Record[" + index + "]: must not be null");
+                continue;
+            }
+            validateLiveRecordMetadataAndBounds(index, record, errors);
+        }
+        if (!errors.isEmpty()) {
+            throw new TelemetryIngestionException(
+                    "Live telemetry validation failed with " + errors.size() + " error(s): "
+                            + String.join("; ", errors),
+                    errors);
+        }
     }
 
     private List<TelemetryRecord> parseAndValidate(JsonReader reader) {
@@ -146,6 +274,33 @@ public class TelemetryService {
         Set<ConstraintViolation<TelemetryRecord>> violations = validator.validate(record);
         violations.stream()
                 .sorted(Comparator.comparing(v -> v.getPropertyPath().toString()))
+                .map(v -> "Record[" + index + "]." + v.getPropertyPath() + ": " + v.getMessage())
+                .forEach(errors::add);
+    }
+
+    private void validateLiveRecordMetadataAndBounds(int index, TelemetryRecord record, List<String> errors) {
+        String[] requiredProperties = {"deviceId", "deviceName", "ipAddress", "timestamp", "deviceStatus"};
+        for (String property : requiredProperties) {
+            validator.validateProperty(record, property).stream()
+                    .map(v -> "Record[" + index + "]." + v.getPropertyPath() + ": " + v.getMessage())
+                    .forEach(errors::add);
+        }
+        String[] optionalNumericProperties = {
+                "cpuUsage", "memoryUsage", "networkBandwidth",
+                "uploadBandwidthMbps", "downloadBandwidthMbps", "packetLoss"
+        };
+        for (String property : optionalNumericProperties) {
+            validateOptionalNumericProperty(index, record, property, errors);
+        }
+    }
+
+    private void validateOptionalNumericProperty(
+            int index,
+            TelemetryRecord record,
+            String property,
+            List<String> errors) {
+        validator.validateProperty(record, property).stream()
+                .filter(v -> v.getInvalidValue() != null)
                 .map(v -> "Record[" + index + "]." + v.getPropertyPath() + ": " + v.getMessage())
                 .forEach(errors::add);
     }

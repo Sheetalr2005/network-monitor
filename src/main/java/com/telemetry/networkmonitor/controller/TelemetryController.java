@@ -1,5 +1,6 @@
 package com.telemetry.networkmonitor.controller;
 
+import com.telemetry.networkmonitor.dto.TelemetryHistoryEntry;
 import com.telemetry.networkmonitor.exception.DeviceNotFoundException;
 import com.telemetry.networkmonitor.model.TelemetryAlert;
 import com.telemetry.networkmonitor.model.TelemetryRecord;
@@ -7,11 +8,14 @@ import com.telemetry.networkmonitor.model.TelemetryStatistics;
 import com.telemetry.networkmonitor.service.AnomalyDetectionService;
 import com.telemetry.networkmonitor.service.TelemetryProcessingService;
 import com.telemetry.networkmonitor.service.TelemetryService;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -79,5 +83,18 @@ public class TelemetryController {
     @GetMapping("/alerts")
     public ResponseEntity<List<TelemetryAlert>> getAlerts() {
         return ResponseEntity.ok(anomalyDetectionService.detectAnomalies());
+    }
+
+    /**
+     * Returns recent live MacBook telemetry samples in chronological order (bounded to at most 60).
+     */
+    @GetMapping("/history")
+    public ResponseEntity<List<TelemetryHistoryEntry>> getHistory(
+            @RequestParam(defaultValue = "60")
+            @Min(value = 1, message = "History limit must be at least 1")
+            @Max(value = TelemetryService.MAX_HISTORY_SAMPLES,
+                    message = "History limit must not exceed " + TelemetryService.MAX_HISTORY_SAMPLES)
+            int limit) {
+        return ResponseEntity.ok(telemetryService.getRecentHistory(limit));
     }
 }
