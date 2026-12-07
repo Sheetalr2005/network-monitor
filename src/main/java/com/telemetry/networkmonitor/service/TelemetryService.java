@@ -1,6 +1,7 @@
 package com.telemetry.networkmonitor.service;
 
 import com.telemetry.networkmonitor.dto.TelemetryHistoryEntry;
+import com.telemetry.networkmonitor.dto.TelemetryIngestRequest;
 import com.telemetry.networkmonitor.exception.TelemetryIngestionException;
 import com.telemetry.networkmonitor.model.TelemetryRecord;
 import jakarta.annotation.PostConstruct;
@@ -18,6 +19,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,18 +42,21 @@ public class TelemetryService {
     public static final String DEFAULT_SAMPLE_RESOURCE = "data/sample-telemetry.json";
     public static final String SAMPLE_SOURCE_MODE = "sample";
     public static final String MACOS_SOURCE_MODE = "macos";
+    public static final String INGEST_SOURCE_MODE = "ingest";
     public static final int MAX_HISTORY_SAMPLES = 60;
+    public static final Duration INGEST_STALE_TIMEOUT = Duration.ofSeconds(45);
     private static final TypeReference<List<TelemetryRecord>> TELEMETRY_LIST_TYPE = new TypeReference<>() {};
 
     private final ObjectMapper objectMapper;
     private final Validator validator;
     private final String sourceMode;
-    private final AtomicReference<List<TelemetryRecord>> telemetryRecords = new AtomicReference<>(List.of());
+    private final Clock clock;
+    private final AtomicReference<SnapshotState> snapshotState = new AtomicReference<>(SnapshotState.EMPTY);
     private final Deque<TelemetryHistoryEntry> telemetryHistory = new ArrayDeque<>(MAX_HISTORY_SAMPLES);
     private final Object historyLock = new Object();
 
     public TelemetryService(ObjectMapper objectMapper, Validator validator) {
-        this(objectMapper, validator, SAMPLE_SOURCE_MODE);
+        this(objectMapper, validator, SAMPLE_SOURCE_MODE, Clock.systemUTC());
     }
 
     @Autowired
@@ -57,19 +64,32 @@ public class TelemetryService {
             ObjectMapper objectMapper,
             Validator validator,
             @Value("${telemetry.source.mode:sample}") String sourceMode) {
+        this(objectMapper, validator, sourceMode, Clock.systemUTC());
+    }
+
+    TelemetryService(
+            ObjectMapper objectMapper,
+            Validator validator,
+            String sourceMode,
+            Clock clock) {
         this.objectMapper = Objects.requireNonNull(objectMapper, "ObjectMapper must not be null");
         this.validator = Objects.requireNonNull(validator, "Validator must not be null");
         this.sourceMode = normalizeAndValidateSourceMode(sourceMode);
+        this.clock = Objects.requireNonNull(clock, "Clock must not be null");
     }
 
     private String normalizeAndValidateSourceMode(String rawSourceMode) {
         if (rawSourceMode == null || rawSourceMode.isBlank()) {
-            throw new IllegalStateException("telemetry.source.mode must not be blank; expected 'sample' or 'macos'");
+            throw new IllegalStateException(
+                    "telemetry.source.mode must not be blank; expected 'sample', 'macos', or 'ingest'");
         }
         String normalized = rawSourceMode.trim().toLowerCase(java.util.Locale.ROOT);
-        if (!SAMPLE_SOURCE_MODE.equals(normalized) && !MACOS_SOURCE_MODE.equals(normalized)) {
+        if (!SAMPLE_SOURCE_MODE.equals(normalized)
+                && !MACOS_SOURCE_MODE.equals(normalized)
+                && !INGEST_SOURCE_MODE.equals(normalized)) {
             throw new IllegalStateException(
-                    "Invalid telemetry.source.mode '" + rawSourceMode + "'; expected 'sample' or 'macos'");
+                    "Invalid telemetry.source.mode '" + rawSourceMode
+                            + "'; expected 'sample', 'macos', or 'ingest'");
         }
         return normalized;
     }
@@ -137,7 +157,7 @@ public class TelemetryService {
     }
 
     /**
-     * Returns the validated telemetry source mode ({@code sample} or {@code macos}).
+     * Returns the validated telemetry source mode ({@code sample}, {@code macos}, or {@code ingest}).
      */
     public String getSourceMode() {
         return sourceMode;
@@ -145,9 +165,12 @@ public class TelemetryService {
 
     /**
      * Returns an unmodifiable snapshot of the currently loaded telemetry records.
+     * In {@code ingest} mode, expires the active snapshot if no sample has arrived within
+     * {@link #INGEST_STALE_TIMEOUT} while preserving rolling history.
      */
     public List<TelemetryRecord> getLoadedRecords() {
-        return telemetryRecords.get();
+        clearStaleIngestSnapshotIfExpired();
+        return snapshotState.get().records();
     }
 
     /**
@@ -163,27 +186,91 @@ public class TelemetryService {
     }
 
     /**
+     * Validates an external ingestion request DTO, converts it to a {@link TelemetryRecord}, and
+     * records it as the active MacBook snapshot and history entry.
+     *
+     * @param request incoming telemetry ingestion request payload
+     * @return recorded {@link TelemetryRecord}
+     */
+    public TelemetryRecord recordIngestedSample(TelemetryIngestRequest request) {
+        if (request == null) {
+            throw new TelemetryIngestionException("Telemetry payload must not be null");
+        }
+
+        List<String> errors = validator.validate(request).stream()
+                .sorted(Comparator.comparing((ConstraintViolation<TelemetryIngestRequest> v) ->
+                        v.getPropertyPath().toString()).thenComparing(ConstraintViolation::getMessage))
+                .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+                .toList();
+
+        if (!errors.isEmpty()) {
+            throw new TelemetryIngestionException(
+                    "Telemetry validation failed with " + errors.size() + " error(s)",
+                    errors);
+        }
+
+        TelemetryRecord record = request.toTelemetryRecord();
+        recordMacBookSample(record);
+        return record;
+    }
+
+    /**
      * Validates a live MacBook telemetry sample, updates the active snapshot, and appends the
-     * sample to the rolling {@value #MAX_HISTORY_SAMPLES}-sample history when running in {@code macos} mode.
+     * sample to the rolling {@value #MAX_HISTORY_SAMPLES}-sample history when running in {@code macos}
+     * or {@code ingest} mode.
      *
      * @param sample live MacBook telemetry snapshot
      */
     public void recordMacBookSample(TelemetryRecord sample) {
         Objects.requireNonNull(sample, "Telemetry sample must not be null");
         validateLiveRecords(List.of(sample));
-        replaceRecords(List.of(sample));
 
-        if (!MACOS_SOURCE_MODE.equalsIgnoreCase(sourceMode)) {
+        List<TelemetryRecord> snapshot = List.of(sample);
+        if (!MACOS_SOURCE_MODE.equalsIgnoreCase(sourceMode)
+                && !INGEST_SOURCE_MODE.equalsIgnoreCase(sourceMode)) {
+            replaceRecords(snapshot);
             return;
         }
 
         TelemetryHistoryEntry entry = TelemetryHistoryEntry.fromRecord(sample);
         synchronized (historyLock) {
+            replaceRecords(snapshot);
             if (telemetryHistory.size() >= MAX_HISTORY_SAMPLES) {
                 telemetryHistory.removeFirst();
             }
             telemetryHistory.addLast(entry);
         }
+    }
+
+    /**
+     * In {@code ingest} mode, clears the active snapshot if the most recent telemetry sample is at
+     * least {@link #INGEST_STALE_TIMEOUT} old, using atomic compare-and-set so a newly received
+     * sample is never overwritten by a concurrent stale check. Historical samples are preserved.
+     *
+     * @return {@code true} if an expired active snapshot was cleared
+     */
+    public boolean clearStaleIngestSnapshotIfExpired() {
+        if (!INGEST_SOURCE_MODE.equalsIgnoreCase(sourceMode)) {
+            return false;
+        }
+        SnapshotState current = snapshotState.get();
+        if (current.records().isEmpty() || current.receivedAt() == null) {
+            return false;
+        }
+        Duration elapsed = Duration.between(current.receivedAt(), clock.instant());
+        if (elapsed.compareTo(INGEST_STALE_TIMEOUT) < 0) {
+            return false;
+        }
+        boolean cleared = snapshotState.compareAndSet(current, SnapshotState.EMPTY);
+        if (cleared) {
+            log.warn("Cleared stale ingested telemetry after {} seconds without a new sample",
+                    elapsed.toSeconds());
+        }
+        return cleared;
+    }
+
+    Instant getLastIngestReceivedAt() {
+        return snapshotState.get().receivedAt();
     }
 
     /**
@@ -306,7 +393,15 @@ public class TelemetryService {
     }
 
     private void replaceRecords(List<TelemetryRecord> records) {
-        telemetryRecords.set(records);
+        if (records.isEmpty()) {
+            snapshotState.set(SnapshotState.EMPTY);
+        } else {
+            snapshotState.set(new SnapshotState(records, clock.instant()));
+        }
+    }
+
+    private record SnapshotState(List<TelemetryRecord> records, Instant receivedAt) {
+        static final SnapshotState EMPTY = new SnapshotState(List.of(), null);
     }
 
     @FunctionalInterface

@@ -4,6 +4,8 @@ import com.telemetry.networkmonitor.model.TelemetryRecord;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,16 +28,36 @@ public class MacOsTelemetryScheduler {
 
     private final MacOsTelemetryCollectorService collectorService;
     private final TelemetryService telemetryService;
+    private final MacOsTelemetryPushService pushService;
     private final ReentrantLock pollLock = new ReentrantLock();
     private volatile int consecutiveFailures;
 
     public MacOsTelemetryScheduler(
             MacOsTelemetryCollectorService collectorService,
             TelemetryService telemetryService) {
+        this(collectorService, telemetryService, (MacOsTelemetryPushService) null);
+    }
+
+    @Autowired
+    public MacOsTelemetryScheduler(
+            MacOsTelemetryCollectorService collectorService,
+            TelemetryService telemetryService,
+            ObjectProvider<MacOsTelemetryPushService> pushServiceProvider) {
+        this(
+                collectorService,
+                telemetryService,
+                pushServiceProvider != null ? pushServiceProvider.getIfAvailable() : null);
+    }
+
+    MacOsTelemetryScheduler(
+            MacOsTelemetryCollectorService collectorService,
+            TelemetryService telemetryService,
+            MacOsTelemetryPushService pushService) {
         this.collectorService = Objects.requireNonNull(
                 collectorService, "MacOsTelemetryCollectorService must not be null");
         this.telemetryService = Objects.requireNonNull(
                 telemetryService, "TelemetryService must not be null");
+        this.pushService = pushService;
     }
 
     /**
@@ -65,6 +87,9 @@ public class MacOsTelemetryScheduler {
             TelemetryRecord snapshot = collectorService.collectSnapshot();
             telemetryService.recordMacBookSample(snapshot);
             consecutiveFailures = 0;
+            if (pushService != null) {
+                pushService.pushSampleAsync(snapshot);
+            }
             log.debug("Collected MacBook telemetry snapshot for {} ({})",
                     snapshot.getDeviceId(), snapshot.getDeviceStatus());
         } catch (RuntimeException ex) {

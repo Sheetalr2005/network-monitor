@@ -17,6 +17,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -187,6 +188,35 @@ class TelemetryApiIntegrationTest {
         mockMvc.perform(get("/js/api.js")).andExpect(status().isOk());
         mockMvc.perform(get("/js/charts.js")).andExpect(status().isOk());
         mockMvc.perform(get("/js/dashboard.js")).andExpect(status().isOk());
+    }
+
+    @Test
+    void postTelemetryIsRejectedInSampleModeAndGetEndpointsRemainAccessible() throws Exception {
+        mockMvc.perform(post("/api/telemetry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", "any-key")
+                        .content("""
+                                {
+                                  "deviceId": "MACBOOK-TEST",
+                                  "deviceName": "Test-MacBook",
+                                  "ipAddress": "192.168.1.10",
+                                  "timestamp": "2026-12-07T12:00:00Z",
+                                  "cpuUsage": 15.0,
+                                  "memoryUsage": 50.0,
+                                  "networkBandwidth": 1.0,
+                                  "packetLoss": 0.0,
+                                  "deviceStatus": "ONLINE"
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        mockMvc.perform(get("/api/devices"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(6)));
+        mockMvc.perform(get("/api/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test

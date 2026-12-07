@@ -17,7 +17,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.support.ResourcePropertySource;
 
+import java.io.IOException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -133,6 +136,52 @@ class MacBookMonitoringPropertiesTest {
                     assertThat(telemetryService.getRecentHistory(60).get(0).getUploadBandwidthMbps()).isNull();
                     assertThat(telemetryService.getRecentHistory(60).get(0).getDownloadBandwidthMbps()).isNull();
                     assertThat(context.getBean(StubExecutorTracker.class).invocations.get()).isGreaterThan(0);
+                });
+    }
+
+    @Test
+    void ingestModeInitializesEmptyWithoutSamplePreloadSchedulerOrOsCommands() {
+        baseContextRunner
+                .withPropertyValues("telemetry.source.mode=ingest")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).doesNotHaveBean(MacOsTelemetryScheduler.class);
+
+                    TelemetryService telemetryService = context.getBean(TelemetryService.class);
+                    assertThat(telemetryService.getSourceMode()).isEqualTo("ingest");
+                    assertThat(telemetryService.getLoadedRecords()).isEmpty();
+                    assertThat(telemetryService.getRecentHistory(60)).isEmpty();
+                    assertThat(context.getBean(StubExecutorTracker.class).invocations.get()).isZero();
+                });
+    }
+
+    @Test
+    void mainApplicationPropertiesDefaultToPort8080AndSupportRenderEnvironmentOverrides() throws IOException {
+        ResourcePropertySource mainProperties = new ResourcePropertySource(
+                "main-application-properties",
+                new FileSystemResource("src/main/resources/application.properties"));
+
+        new ApplicationContextRunner()
+                .withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addLast(mainProperties))
+                .run(context -> {
+                    assertThat(context.getEnvironment().getProperty("server.address")).isEqualTo("0.0.0.0");
+                    assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("8080");
+                    assertThat(context.getEnvironment().getProperty("telemetry.source.mode")).isEqualTo("macos");
+                    assertThat(context.getEnvironment().getProperty("telemetry.push.enabled")).isEqualTo("false");
+                });
+
+        baseContextRunner
+                .withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addLast(mainProperties))
+                .withPropertyValues(
+                        "PORT=10000",
+                        "TELEMETRY_SOURCE_MODE=ingest")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getEnvironment().getProperty("server.address")).isEqualTo("0.0.0.0");
+                    assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("10000");
+                    assertThat(context.getBean(TelemetryService.class).getSourceMode()).isEqualTo("ingest");
+                    assertThat(context).doesNotHaveBean(MacOsTelemetryScheduler.class);
+                    assertThat(context.getBean(StubExecutorTracker.class).invocations.get()).isZero();
                 });
     }
 
