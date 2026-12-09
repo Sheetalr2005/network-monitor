@@ -24,6 +24,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -109,6 +110,33 @@ class MacOsLiveModeIntegrationTest {
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].packetLoss").value(0.0))
                 .andExpect(jsonPath("$[0].uploadBandwidthMbps", greaterThan(0.0)));
+    }
+
+    @Test
+    void postTelemetryIsRejectedInMacosModeWithoutAffectingLiveMacBookData() throws Exception {
+        mockMvc.perform(post("/api/telemetry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", "any-key")
+                        .content("""
+                                {
+                                  "deviceId": "FAKE-REMOTE",
+                                  "deviceName": "Fake-Remote",
+                                  "ipAddress": "10.0.0.99",
+                                  "timestamp": "2026-12-07T12:00:00Z",
+                                  "cpuUsage": 99.0,
+                                  "memoryUsage": 99.0,
+                                  "networkBandwidth": 100.0,
+                                  "packetLoss": 0.0,
+                                  "deviceStatus": "ONLINE"
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        mockMvc.perform(get("/api/devices"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].deviceId").value("TEST-MACBOOK-IT"));
     }
 
     @TestConfiguration(proxyBeanMethods = false)

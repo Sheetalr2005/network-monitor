@@ -34,6 +34,8 @@ public class MacOsTelemetryCollectorService {
     private static final String DISCONNECTED_IPV4 = "0.0.0.0";
     private static final String DEFAULT_HOSTNAME = "macbook-local";
     private static final String DEFAULT_DEVICE_ID = "MACBOOK-LOCAL";
+    static final int MAX_DEVICE_NAME_LENGTH = 128;
+    static final int MAX_DEVICE_ID_LENGTH = 64;
 
     private static final Pattern PAGE_SIZE_PATTERN = Pattern.compile("page size of (\\d+) bytes");
     private static final Pattern VM_ACTIVE_PATTERN = Pattern.compile("Pages active:\\s+(\\d+)\\.");
@@ -328,7 +330,13 @@ public class MacOsTelemetryCollectorService {
         }
         String trimmed = raw.trim();
         if (trimmed.toLowerCase(Locale.ROOT).endsWith(".local")) {
-            trimmed = trimmed.substring(0, trimmed.length() - ".local".length());
+            trimmed = trimmed.substring(0, trimmed.length() - ".local".length()).trim();
+        }
+        if (trimmed.isBlank()) {
+            return DEFAULT_HOSTNAME;
+        }
+        if (trimmed.length() > MAX_DEVICE_NAME_LENGTH) {
+            trimmed = trimmed.substring(0, MAX_DEVICE_NAME_LENGTH).trim();
         }
         return trimmed.isBlank() ? DEFAULT_HOSTNAME : trimmed;
     }
@@ -347,7 +355,7 @@ public class MacOsTelemetryCollectorService {
         if (sanitized.isEmpty()) {
             return DEFAULT_DEVICE_ID;
         }
-        return sanitized.length() > 64 ? sanitized.substring(0, 64) : sanitized;
+        return sanitized.length() > MAX_DEVICE_ID_LENGTH ? sanitized.substring(0, MAX_DEVICE_ID_LENGTH) : sanitized;
     }
 
     private static DoubleSupplier readSystemCpuLoadSupplier() {

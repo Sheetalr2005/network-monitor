@@ -530,6 +530,49 @@ class MacOsTelemetryCollectorServiceTest {
         }
     }
 
+    @Test
+    void boundsCollectedDeviceNameTo128CharactersWhilePreservingFallback() {
+        String veryLongHostname = "sheetals-macbook-air-" + "x".repeat(150) + ".local";
+        MacOsTelemetryCollectorService longHostCollector = new MacOsTelemetryCollectorService(
+                defaultProperties(),
+                command -> switch (command.get(0)) {
+                    case "sysctl" -> new CommandResult(true, 0, SAMPLE_MEMSIZE);
+                    case "vm_stat" -> new CommandResult(true, 0, SAMPLE_VM_STAT);
+                    case "ifconfig" -> new CommandResult(true, 0, ACTIVE_IFCONFIG);
+                    case "netstat" -> new CommandResult(true, 0, netstatOutput(1000L, 1000L));
+                    case "ping" -> new CommandResult(true, 0, "3 packets transmitted, 3 packets received, 0.0% packet loss\n");
+                    default -> new CommandResult(false, 1, "");
+                },
+                () -> 0.25,
+                () -> 1_000_000_000L,
+                () -> veryLongHostname,
+                Clock.fixed(FIXED_TIME, ZoneOffset.UTC));
+
+        TelemetryRecord longRecord = longHostCollector.collectSnapshot();
+        assertThat(longRecord.getDeviceName()).hasSize(128);
+        assertThat(longRecord.getDeviceName()).startsWith("sheetals-macbook-air-");
+        assertThat(longRecord.getDeviceId()).hasSize(64);
+
+        MacOsTelemetryCollectorService blankHostCollector = new MacOsTelemetryCollectorService(
+                defaultProperties(),
+                command -> switch (command.get(0)) {
+                    case "sysctl" -> new CommandResult(true, 0, SAMPLE_MEMSIZE);
+                    case "vm_stat" -> new CommandResult(true, 0, SAMPLE_VM_STAT);
+                    case "ifconfig" -> new CommandResult(true, 0, ACTIVE_IFCONFIG);
+                    case "netstat" -> new CommandResult(true, 0, netstatOutput(1000L, 1000L));
+                    case "ping" -> new CommandResult(true, 0, "3 packets transmitted, 3 packets received, 0.0% packet loss\n");
+                    default -> new CommandResult(false, 1, "");
+                },
+                () -> 0.25,
+                () -> 1_000_000_000L,
+                () -> ".local",
+                Clock.fixed(FIXED_TIME, ZoneOffset.UTC));
+
+        TelemetryRecord fallbackRecord = blankHostCollector.collectSnapshot();
+        assertThat(fallbackRecord.getDeviceName()).isEqualTo("macbook-local");
+        assertThat(fallbackRecord.getDeviceId()).isEqualTo("MACBOOK-LOCAL");
+    }
+
     private MacBookMonitoringProperties defaultProperties() {
         return new MacBookMonitoringProperties();
     }
