@@ -1,0 +1,12 @@
+# Copy to collector.properties and fill in your MacBook 1 LAN IP and pairing token.
+server.url=http://<MACBOOK1_LAN_IP>:8081
+agent.token=<PAIRING_TOKEN>
+device.id=WINDOWS-LAPTOP-01
+device.name=Windows-Laptop
+# Leave interface.name blank for automatic Wi-Fi/Ethernet detection
+interface.name=
+collection.interval.ms=10000
+ping.enabled=true
+ping.target=1.1.1.1
+ping.count=3
+ping.timeout.ms=1000
