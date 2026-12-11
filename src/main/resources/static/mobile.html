@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Mobile &amp; Browser Telemetry Connect — Network Monitor</title>
+    <link rel="stylesheet" href="/css/mobile.css">
+    <script type="module" src="/js/mobile.js"></script>
+</head>
+<body>
+    <main class="mobile-shell">
+        <header class="mobile-header">
+            <div class="brand-row">
+                <span class="brand-dot" aria-hidden="true"></span>
+                <div>
+                    <h1>Mobile Telemetry Connect</h1>
+                    <p class="subtitle">Zero-install live diagnostics for iPhone, iPad, Android &amp; Desktop Browsers</p>
+                </div>
+            </div>
+            <div class="header-badges">
+                <div class="status-pill status-pill--disconnected" id="connection-status-pill" role="status" aria-live="polite">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span id="connection-status-text">DISCONNECTED</span>
+                </div>
+                <span class="network-pill" id="browser-online-pill">Browser: --</span>
+                <span class="network-pill" id="secure-context-pill">Context: --</span>
+            </div>
+            <p class="pause-banner" id="https-notice-banner" hidden>
+                Opened over insecure HTTP. Android Chrome blocks Battery, Device Memory, and Wake Lock APIs until opened over HTTPS (run <code>./scripts/generate-local-https.sh</code> on MacBook and use port 8443).
+            </p>
+            <p class="pause-banner" id="background-status-note" hidden>
+                Backgrounded / heartbeat paused — keep this browser tab open and active for live 10s updates.
+            </p>
+        </header>
+
+        <section class="alert-banner" id="mobile-error-banner" role="alert" hidden>
+            <strong id="mobile-error-title">Connection issue</strong>
+            <p id="mobile-error-message">--</p>
+        </section>
+
+        <section class="card" aria-labelledby="server-card-heading">
+            <h2 id="server-card-heading">Server &amp; Pairing</h2>
+
+            <div class="field-group">
+                <span class="field-label">Backend Server URL</span>
+                <div class="readonly-box" id="server-url-display">--</div>
+            </div>
+
+            <div class="field-group">
+                <label class="field-label" for="device-name-input">Device Name (editable, shown on dashboard)</label>
+                <input id="device-name-input" class="text-input" type="text" maxlength="64" autocomplete="off" placeholder="e.g. Android Tablet or iPhone">
+            </div>
+
+            <div class="field-group">
+                <span class="field-label">Registered Device ID</span>
+                <div class="readonly-box readonly-box--mono" id="device-id-display">--</div>
+                <p class="field-hint" id="device-id-storage-hint">Saved in browser storage so refreshes and QR scans reuse this ID.</p>
+            </div>
+
+            <div class="field-group">
+                <label class="field-label" for="pairing-token-input">Pairing Token</label>
+                <div class="token-row">
+                    <input id="pairing-token-input" class="text-input" type="password" autocomplete="off" placeholder="Paired from QR or enter token">
+                    <button type="button" class="btn btn-secondary" id="toggle-token-visibility">Show</button>
+                </div>
+                <p class="field-hint" id="token-status-hint">Scan the dashboard QR code or paste the pairing token.</p>
+            </div>
+
+            <div class="wakelock-row" id="wakelock-row" hidden>
+                <label class="wakelock-label" for="wake-lock-toggle">
+                    <input type="checkbox" id="wake-lock-toggle">
+                    <span>Keep screen awake (optional)</span>
+                </label>
+                <span class="wakelock-status" id="wake-lock-status">Off</span>
+            </div>
+
+            <div class="action-buttons">
+                <button type="button" class="btn btn-connect" id="connect-button">CONNECT</button>
+                <button type="button" class="btn btn-disconnect" id="disconnect-button" disabled>DISCONNECT</button>
+            </div>
+            <button type="button" class="btn btn-secondary speed-test-btn" id="speed-test-button" disabled>
+                Run Controlled Speed Test (256 KB)
+            </button>
+        </section>
+
+        <section class="card" aria-labelledby="heartbeat-card-heading">
+            <div class="card-header-row">
+                <h2 id="heartbeat-card-heading">Connection &amp; Latency</h2>
+                <span class="counter-badge" id="samples-sent-badge">0 ok / 0 err</span>
+            </div>
+            <dl class="metrics-list">
+                <div class="metric-row">
+                    <dt>Backend Latency</dt>
+                    <dd id="metric-latency">N/A (connect to measure)</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Client IP (observed by server)</dt>
+                    <dd id="metric-client-ip">Pending connection</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Last Successful Heartbeat</dt>
+                    <dd id="metric-last-sent">Not yet transmitted</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Page Session Uptime</dt>
+                    <dd id="metric-uptime">0s</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Page Visibility</dt>
+                    <dd id="metric-visibility">Visible</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Network Interface Label</dt>
+                    <dd id="metric-network-interface">BROWSER_WEB</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Connection Type / Effective</dt>
+                    <dd id="metric-connection-type">UNKNOWN (Network Info API unsupported)</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Downlink / RTT Hints (Est.)</dt>
+                    <dd id="metric-connection-hints">Unavailable</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Data Saver Mode</dt>
+                    <dd id="metric-save-data">Unavailable</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Controlled LAN Speed Test</dt>
+                    <dd id="metric-speed-test">Not run yet (tap button while connected)</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="card" aria-labelledby="device-card-heading">
+            <h2 id="device-card-heading">Device, Browser &amp; Screen</h2>
+            <dl class="metrics-list">
+                <div class="metric-row">
+                    <dt>Platform / Type / OS</dt>
+                    <dd id="metric-platform-os">Detecting...</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Browser</dt>
+                    <dd id="metric-browser">--</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Hardware Hints (RAM / Cores)</dt>
+                    <dd id="metric-hardware-hints">--</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Language / Timezone</dt>
+                    <dd id="metric-locale">--</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Screen (Avail)</dt>
+                    <dd id="metric-screen">--</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Viewport / DPR</dt>
+                    <dd id="metric-viewport">--</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Orientation / Touch Points</dt>
+                    <dd id="metric-orientation-touch">--</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Battery</dt>
+                    <dd id="metric-battery">N/A</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Charge / Discharge Estimate</dt>
+                    <dd id="metric-battery-times">Unavailable</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="card" aria-labelledby="unsupported-card-heading">
+            <h2 id="unsupported-card-heading">Restricted Metrics &amp; Browser APIs</h2>
+            <dl class="metrics-list">
+                <div class="metric-row">
+                    <dt>CPU Usage</dt>
+                    <dd class="muted-value">N/A — Restricted by browser sandbox</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>RAM Usage</dt>
+                    <dd class="muted-value">N/A — Restricted by browser sandbox</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Upload / Download Traffic</dt>
+                    <dd class="muted-value">N/A — System-wide traffic not exposed</dd>
+                </div>
+                <div class="metric-row">
+                    <dt>Packet Loss</dt>
+                    <dd class="muted-value">N/A — Raw ICMP unavailable in browser</dd>
+                </div>
+            </dl>
+            <div class="api-support-grid" id="api-support-grid"></div>
+        </section>
+
+        <section class="note-card">
+            <p>
+                <strong>Browser Foreground Requirement:</strong> Keep this tab open and active for live 10s updates.
+                Mobile browsers (Safari, Chrome, Firefox, Edge) suspend background JavaScript when hidden or locked; returning to this tab immediately resumes heartbeats.
+            </p>
+        </section>
+    </main>
+</body>
+</html>
