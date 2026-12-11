@@ -1,0 +1,27 @@
+# Example configuration for running the central backend or MacBook 2 remote agent.
+# Copy or override via environment variables / CLI arguments — never commit real secrets.
+
+server.address=0.0.0.0
+server.port=8081
+
+# Central hub (MacBook 1):
+telemetry.source.mode=macos
+telemetry.device.offline-timeout-ms=35000
+
+# Set a shared token via environment variable TELEMETRY_AGENT_TOKEN or leave blank to auto-generate on startup
+telemetry.security.require-auth=true
+telemetry.security.agent-token=${TELEMETRY_AGENT_TOKEN:}
+
+# Optional overrides for MacBook 1 or MacBook 2
+telemetry.macbook.interface-name=en0
+telemetry.macbook.collection-interval-ms=10000
+telemetry.macbook.device-id=MACBOOK-01
+telemetry.macbook.device-name=MacBook-1
+
+# For MacBook 2 remote collector mode:
+# telemetry.source.mode=mac-agent
+# spring.main.web-application-type=none
+# telemetry.agent.server-url=http://<MACBOOK1_LAN_IP>:8081
+# telemetry.agent.token=<SHARED_OR_PAIRING_TOKEN>
+# telemetry.macbook.device-id=MACBOOK-02
+# telemetry.macbook.device-name=MacBook-2

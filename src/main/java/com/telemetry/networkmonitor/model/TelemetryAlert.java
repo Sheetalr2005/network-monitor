@@ -1,5 +1,7 @@
 package com.telemetry.networkmonitor.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 import java.util.Objects;
 
@@ -12,6 +14,10 @@ public final class TelemetryAlert {
 
     private final String deviceId;
     private final String deviceName;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final DevicePlatform platform;
+
     private final MetricType metric;
     private final double actualValue;
     private final double threshold;
@@ -26,8 +32,21 @@ public final class TelemetryAlert {
             double threshold,
             Instant timestamp,
             AlertSeverity severity) {
+        this(deviceId, deviceName, null, metric, actualValue, threshold, timestamp, severity);
+    }
+
+    public TelemetryAlert(
+            String deviceId,
+            String deviceName,
+            DevicePlatform platform,
+            MetricType metric,
+            double actualValue,
+            double threshold,
+            Instant timestamp,
+            AlertSeverity severity) {
         this.deviceId = requireNonBlank(deviceId, "Device ID");
         this.deviceName = requireNonBlank(deviceName, "Device name");
+        this.platform = platform;
         this.metric = Objects.requireNonNull(metric, "Metric must not be null");
         this.actualValue = requireFinite(actualValue, "Actual value");
         this.threshold = requireNonNegativeFinite(threshold, "Threshold");
@@ -66,6 +85,10 @@ public final class TelemetryAlert {
         return deviceName;
     }
 
+    public DevicePlatform getPlatform() {
+        return platform;
+    }
+
     public MetricType getMetric() {
         return metric;
     }
@@ -98,6 +121,7 @@ public final class TelemetryAlert {
                 && Double.compare(threshold, that.threshold) == 0
                 && Objects.equals(deviceId, that.deviceId)
                 && Objects.equals(deviceName, that.deviceName)
+                && platform == that.platform
                 && metric == that.metric
                 && Objects.equals(timestamp, that.timestamp)
                 && severity == that.severity;
@@ -105,7 +129,7 @@ public final class TelemetryAlert {
 
     @Override
     public int hashCode() {
-        return Objects.hash(deviceId, deviceName, metric, actualValue, threshold, timestamp, severity);
+        return Objects.hash(deviceId, deviceName, platform, metric, actualValue, threshold, timestamp, severity);
     }
 
     @Override
@@ -113,6 +137,7 @@ public final class TelemetryAlert {
         return "TelemetryAlert{"
                 + "deviceId='" + deviceId + '\''
                 + ", deviceName='" + deviceName + '\''
+                + ", platform=" + platform
                 + ", metric=" + metric
                 + ", actualValue=" + actualValue
                 + ", threshold=" + threshold

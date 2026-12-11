@@ -6,3 +6,11 @@ target/
 .env.*
 !.env.example
 *.log
+
+windows-collector/target/
+windows-collector/collector.properties
+config/application.properties
+config/*.p12
+config/*.jks
+config/*.cer
+config/local-https.properties

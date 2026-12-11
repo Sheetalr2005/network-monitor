@@ -20,6 +20,7 @@ public class MacBookMonitoringProperties {
     private String interfaceName = "en0";
     private long collectionIntervalMs = 10000L;
     private String deviceId = "";
+    private String deviceName = "";
     private PacketLossProbe packetLossProbe = new PacketLossProbe();
 
     @PostConstruct
@@ -82,6 +83,14 @@ public class MacBookMonitoringProperties {
 
     public void setDeviceId(String deviceId) {
         this.deviceId = deviceId;
+    }
+
+    public String getDeviceName() {
+        return deviceName;
+    }
+
+    public void setDeviceName(String deviceName) {
+        this.deviceName = deviceName;
     }
 
     public PacketLossProbe getPacketLossProbe() {

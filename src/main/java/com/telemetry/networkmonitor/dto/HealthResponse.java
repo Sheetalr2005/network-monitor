@@ -19,13 +19,19 @@ public final class HealthResponse {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private final String sourceMode;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final Integer onlineDevices;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final Integer offlineDevices;
+
     public HealthResponse(
             String status,
             String applicationName,
             int loadedDevices,
             int activeAlerts,
             Instant timestamp) {
-        this(status, applicationName, loadedDevices, activeAlerts, timestamp, null);
+        this(status, applicationName, loadedDevices, activeAlerts, timestamp, null, null, null);
     }
 
     public HealthResponse(
@@ -35,12 +41,26 @@ public final class HealthResponse {
             int activeAlerts,
             Instant timestamp,
             String sourceMode) {
+        this(status, applicationName, loadedDevices, activeAlerts, timestamp, sourceMode, null, null);
+    }
+
+    public HealthResponse(
+            String status,
+            String applicationName,
+            int loadedDevices,
+            int activeAlerts,
+            Instant timestamp,
+            String sourceMode,
+            Integer onlineDevices,
+            Integer offlineDevices) {
         this.status = Objects.requireNonNull(status, "Status must not be null");
         this.applicationName = Objects.requireNonNull(applicationName, "Application name must not be null");
         this.loadedDevices = loadedDevices;
         this.activeAlerts = activeAlerts;
         this.timestamp = Objects.requireNonNull(timestamp, "Timestamp must not be null");
         this.sourceMode = sourceMode;
+        this.onlineDevices = onlineDevices;
+        this.offlineDevices = offlineDevices;
     }
 
     public String getStatus() {
@@ -67,6 +87,14 @@ public final class HealthResponse {
         return sourceMode;
     }
 
+    public Integer getOnlineDevices() {
+        return onlineDevices;
+    }
+
+    public Integer getOfflineDevices() {
+        return offlineDevices;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -80,12 +108,15 @@ public final class HealthResponse {
                 && Objects.equals(status, that.status)
                 && Objects.equals(applicationName, that.applicationName)
                 && Objects.equals(timestamp, that.timestamp)
-                && Objects.equals(sourceMode, that.sourceMode);
+                && Objects.equals(sourceMode, that.sourceMode)
+                && Objects.equals(onlineDevices, that.onlineDevices)
+                && Objects.equals(offlineDevices, that.offlineDevices);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(status, applicationName, loadedDevices, activeAlerts, timestamp, sourceMode);
+        return Objects.hash(status, applicationName, loadedDevices, activeAlerts,
+                timestamp, sourceMode, onlineDevices, offlineDevices);
     }
 
     @Override
@@ -97,6 +128,8 @@ public final class HealthResponse {
                 + ", activeAlerts=" + activeAlerts
                 + ", timestamp=" + timestamp
                 + ", sourceMode='" + sourceMode + '\''
+                + ", onlineDevices=" + onlineDevices
+                + ", offlineDevices=" + offlineDevices
                 + '}';
     }
 }
