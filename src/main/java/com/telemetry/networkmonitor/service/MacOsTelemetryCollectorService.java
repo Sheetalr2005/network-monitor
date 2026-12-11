@@ -1,6 +1,7 @@
 package com.telemetry.networkmonitor.service;
 
 import com.telemetry.networkmonitor.config.MacBookMonitoringProperties;
+import com.telemetry.networkmonitor.model.DevicePlatform;
 import com.telemetry.networkmonitor.model.DeviceStatus;
 import com.telemetry.networkmonitor.model.TelemetryRecord;
 import com.telemetry.networkmonitor.service.SystemCommandExecutor.CommandResult;
@@ -14,8 +15,10 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
@@ -24,7 +27,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Collects real-time telemetry exclusively from the local MacBook host.
+ * Collects real-time telemetry exclusively from a local MacBook host.
+ * Combines {@code netstat -ibn -I <iface>} link counters with a {@code nettop} external-interface
+ * fallback when macOS Network Extensions freeze {@code netstat} inbound byte counters.
  */
 @Service
 public class MacOsTelemetryCollectorService {
@@ -36,6 +41,7 @@ public class MacOsTelemetryCollectorService {
     private static final String DEFAULT_DEVICE_ID = "MACBOOK-LOCAL";
     static final int MAX_DEVICE_NAME_LENGTH = 128;
     static final int MAX_DEVICE_ID_LENGTH = 64;
+    private static final long NETTOP_TIMEOUT_MS = 2000L;
 
     private static final Pattern PAGE_SIZE_PATTERN = Pattern.compile("page size of (\\d+) bytes");
     private static final Pattern VM_ACTIVE_PATTERN = Pattern.compile("Pages active:\\s+(\\d+)\\.");
@@ -54,6 +60,7 @@ public class MacOsTelemetryCollectorService {
     private final Clock clock;
 
     private NetworkCounterSample previousNetworkSample;
+    private NettopCounterSample previousNettopSample;
 
     @Autowired
     public MacOsTelemetryCollectorService(
@@ -68,7 +75,7 @@ public class MacOsTelemetryCollectorService {
                 Clock.systemUTC());
     }
 
-    MacOsTelemetryCollectorService(
+    public MacOsTelemetryCollectorService(
             MacBookMonitoringProperties properties,
             SystemCommandExecutor commandExecutor,
             DoubleSupplier cpuLoadSupplier,
@@ -110,6 +117,11 @@ public class MacOsTelemetryCollectorService {
                 status);
         record.setUploadBandwidthMbps(bandwidth.uploadMbps());
         record.setDownloadBandwidthMbps(bandwidth.downloadMbps());
+        record.setPlatform(DevicePlatform.MACOS);
+        record.setDeviceType("MACBOOK");
+        record.setOsVersion(resolveMacOsVersion());
+        record.setNetworkInterface(properties.getInterfaceName());
+        record.setNetworkConnectivity(interfaceState.connected() ? "WIFI_OR_LAN" : "NONE");
         return record;
     }
 
@@ -186,52 +198,169 @@ public class MacOsTelemetryCollectorService {
     private BandwidthMetrics collectBandwidthMetrics(String interfaceName, boolean interfaceConnected) {
         if (!interfaceConnected) {
             previousNetworkSample = null;
+            previousNettopSample = null;
             return BandwidthMetrics.unavailable();
         }
 
-        CommandResult result = commandExecutor.execute(List.of("netstat", "-ibn", "-I", interfaceName));
-        if (!result.success() || result.output().isBlank()) {
-            previousNetworkSample = null;
-            return BandwidthMetrics.unavailable();
-        }
+        CommandResult netstatResult = commandExecutor.execute(List.of("netstat", "-ibn", "-I", interfaceName));
+        CounterPair netstatCounters = (netstatResult.success() && !netstatResult.output().isBlank())
+                ? parseNetstatLinkCounters(netstatResult.output(), interfaceName)
+                : null;
 
-        CounterPair counters = parseNetstatLinkCounters(result.output(), interfaceName);
-        if (counters == null) {
-            previousNetworkSample = null;
-            return BandwidthMetrics.unavailable();
-        }
+        Map<String, CounterPair> nettopCounters = collectNettopCounters();
 
         long nowNanos = nanoTimeSupplier.getAsLong();
-        NetworkCounterSample previous = previousNetworkSample;
-        previousNetworkSample = new NetworkCounterSample(counters.ibytes(), counters.obytes(), nowNanos);
 
-        if (previous == null) {
+        NetworkCounterSample prevNetstat = previousNetworkSample;
+        if (netstatCounters != null) {
+            previousNetworkSample = new NetworkCounterSample(netstatCounters.ibytes(), netstatCounters.obytes(), nowNanos);
+        } else {
+            previousNetworkSample = null;
+        }
+
+        NettopCounterSample prevNettop = previousNettopSample;
+        if (nettopCounters != null) {
+            previousNettopSample = new NettopCounterSample(nettopCounters, nowNanos);
+        } else {
+            previousNettopSample = null;
+        }
+
+        Long netstatDeltaIbytes = null;
+        Long netstatDeltaObytes = null;
+        long netstatDeltaNanos = -1L;
+
+        if (netstatCounters != null && prevNetstat != null) {
+            netstatDeltaNanos = nowNanos - prevNetstat.timestampNanos();
+            long dIn = netstatCounters.ibytes() - prevNetstat.ibytes();
+            long dOut = netstatCounters.obytes() - prevNetstat.obytes();
+            if (netstatDeltaNanos <= 0L || dIn < 0L || dOut < 0L) {
+                return BandwidthMetrics.unavailable();
+            }
+            netstatDeltaIbytes = dIn;
+            netstatDeltaObytes = dOut;
+        }
+
+        Long nettopDeltaIbytes = null;
+        Long nettopDeltaObytes = null;
+        long nettopDeltaNanos = -1L;
+
+        if (nettopCounters != null && prevNettop != null) {
+            nettopDeltaNanos = nowNanos - prevNettop.timestampNanos();
+            if (nettopDeltaNanos > 0L) {
+                CounterPair delta = computeNettopDelta(prevNettop.perProcessCounters(), nettopCounters);
+                nettopDeltaIbytes = delta.ibytes();
+                nettopDeltaObytes = delta.obytes();
+            }
+        }
+
+        if (netstatDeltaIbytes == null && nettopDeltaIbytes == null) {
             return BandwidthMetrics.unavailable();
         }
 
-        long deltaNanos = nowNanos - previous.timestampNanos();
-        long deltaIbytes = counters.ibytes() - previous.ibytes();
-        long deltaObytes = counters.obytes() - previous.obytes();
-
-        if (deltaNanos <= 0L || deltaIbytes < 0L || deltaObytes < 0L) {
+        long effectiveDeltaNanos = netstatDeltaNanos > 0L ? netstatDeltaNanos : nettopDeltaNanos;
+        if (effectiveDeltaNanos <= 0L) {
             return BandwidthMetrics.unavailable();
         }
 
-        double elapsedSeconds = deltaNanos / 1_000_000_000.0;
-        double downloadMbps = round2((deltaIbytes * 8.0) / (elapsedSeconds * 1_000_000.0));
-        double uploadMbps = round2((deltaObytes * 8.0) / (elapsedSeconds * 1_000_000.0));
+        long finalDeltaIbytes = chooseEffectiveDelta(netstatDeltaIbytes, nettopDeltaIbytes);
+        long finalDeltaObytes = chooseEffectiveDelta(netstatDeltaObytes, nettopDeltaObytes);
+
+        double elapsedSeconds = effectiveDeltaNanos / 1_000_000_000.0;
+        double downloadMbps = round2((finalDeltaIbytes * 8.0) / (elapsedSeconds * 1_000_000.0));
+        double uploadMbps = round2((finalDeltaObytes * 8.0) / (elapsedSeconds * 1_000_000.0));
         double totalMbps = round2(downloadMbps + uploadMbps);
         return new BandwidthMetrics(uploadMbps, downloadMbps, totalMbps);
+    }
+
+    private static long chooseEffectiveDelta(Long primaryDelta, Long fallbackDelta) {
+        if (primaryDelta != null && primaryDelta > 0L) {
+            return primaryDelta;
+        }
+        if (fallbackDelta != null && fallbackDelta > 0L) {
+            return fallbackDelta;
+        }
+        return primaryDelta != null ? primaryDelta : (fallbackDelta != null ? fallbackDelta : 0L);
+    }
+
+    private Map<String, CounterPair> collectNettopCounters() {
+        CommandResult result = commandExecutor.execute(
+                List.of("nettop", "-P", "-L", "1", "-n", "-t", "external", "-J", "bytes_in,bytes_out"),
+                NETTOP_TIMEOUT_MS);
+        if (!result.success() || result.output().isBlank()) {
+            return null;
+        }
+        return parseNettopCounters(result.output());
+    }
+
+    /**
+     * Parses CSV rows from {@code nettop -P -L 1 -n -t external -J bytes_in,bytes_out}
+     * formatted as {@code process.pid,bytes_in,bytes_out,}.
+     */
+    static Map<String, CounterPair> parseNettopCounters(String output) {
+        Map<String, CounterPair> counters = new HashMap<>();
+        String[] lines = output.split("\\R");
+        int bytesInCol = -1;
+        int bytesOutCol = -1;
+
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            String[] tokens = line.split(",");
+            if (bytesInCol < 0) {
+                for (int i = 0; i < tokens.length; i++) {
+                    String col = tokens[i].trim();
+                    if ("bytes_in".equals(col)) {
+                        bytesInCol = i;
+                    } else if ("bytes_out".equals(col)) {
+                        bytesOutCol = i;
+                    }
+                }
+                continue;
+            }
+            if (tokens.length <= Math.max(bytesInCol, bytesOutCol)) {
+                continue;
+            }
+            String processKey = tokens[0].trim();
+            if (processKey.isEmpty()) {
+                continue;
+            }
+            Long bytesIn = parseNonNegativeLong(tokens[bytesInCol].trim());
+            Long bytesOut = parseNonNegativeLong(tokens[bytesOutCol].trim());
+            if (bytesIn != null && bytesOut != null) {
+                counters.put(processKey, new CounterPair(bytesIn, bytesOut));
+            }
+        }
+        return counters.isEmpty() ? null : counters;
+    }
+
+    private static CounterPair computeNettopDelta(
+            Map<String, CounterPair> previous,
+            Map<String, CounterPair> current) {
+        long deltaIn = 0L;
+        long deltaOut = 0L;
+        for (Map.Entry<String, CounterPair> entry : current.entrySet()) {
+            CounterPair curr = entry.getValue();
+            CounterPair prev = previous.get(entry.getKey());
+            if (prev == null) {
+                deltaIn += curr.ibytes();
+                deltaOut += curr.obytes();
+            } else {
+                deltaIn += curr.ibytes() >= prev.ibytes()
+                        ? curr.ibytes() - prev.ibytes()
+                        : curr.ibytes();
+                deltaOut += curr.obytes() >= prev.obytes()
+                        ? curr.obytes() - prev.obytes()
+                        : curr.obytes();
+            }
+        }
+        return new CounterPair(deltaIn, deltaOut);
     }
 
     /**
      * Parses cumulative {@code Ibytes} and {@code Obytes} from the {@code <Link#} row of
      * {@code netstat -ibn -I <interfaceName>} using header column alignment.
-     * <p>
-     * Limitation: This header-aligned token lookup assumes the {@code <Link#} row includes an
-     * {@code Address} token (true for Wi-Fi/Ethernet interfaces like {@code en0}). Virtual or
-     * link-addressless interfaces (e.g., {@code lo0}, {@code utun*}) omit the {@code Address}
-     * token and are intentionally outside the scope of Phase 1 {@code en0} monitoring.
      */
     private CounterPair parseNetstatLinkCounters(String output, String interfaceName) {
         String[] lines = output.split("\\R");
@@ -324,6 +453,10 @@ public class MacOsTelemetryCollectorService {
     }
 
     private String resolveDeviceName() {
+        String configuredName = properties.getDeviceName();
+        if (configuredName != null && !configuredName.isBlank()) {
+            return configuredName.trim();
+        }
         String raw = hostnameSupplier.get();
         if (raw == null || raw.isBlank()) {
             return DEFAULT_HOSTNAME;
@@ -356,6 +489,12 @@ public class MacOsTelemetryCollectorService {
             return DEFAULT_DEVICE_ID;
         }
         return sanitized.length() > MAX_DEVICE_ID_LENGTH ? sanitized.substring(0, MAX_DEVICE_ID_LENGTH) : sanitized;
+    }
+
+    private static String resolveMacOsVersion() {
+        String name = System.getProperty("os.name", "macOS");
+        String version = System.getProperty("os.version", "");
+        return version.isBlank() ? name : name + " " + version;
     }
 
     private static DoubleSupplier readSystemCpuLoadSupplier() {
@@ -411,10 +550,13 @@ public class MacOsTelemetryCollectorService {
     private record InterfaceState(boolean connected, String ipv4Address) {
     }
 
-    private record CounterPair(long ibytes, long obytes) {
+    record CounterPair(long ibytes, long obytes) {
     }
 
     private record NetworkCounterSample(long ibytes, long obytes, long timestampNanos) {
+    }
+
+    private record NettopCounterSample(Map<String, CounterPair> perProcessCounters, long timestampNanos) {
     }
 
     private record BandwidthMetrics(Double uploadMbps, Double downloadMbps, Double totalMbps) {

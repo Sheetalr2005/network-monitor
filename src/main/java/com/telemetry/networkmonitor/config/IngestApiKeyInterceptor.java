@@ -51,12 +51,8 @@ public class IngestApiKeyInterceptor implements HandlerInterceptor {
         }
 
         if (!TelemetryService.INGEST_SOURCE_MODE.equalsIgnoreCase(telemetryService.getSourceMode())) {
-            writeError(
-                    request,
-                    response,
-                    HttpStatus.NOT_FOUND,
-                    "Telemetry ingestion is only available in 'ingest' mode");
-            return false;
+            // Non-ingest modes (macos, mac-agent, sample) handle /api/telemetry via AgentAuthInterceptor.
+            return true;
         }
 
         if (configuredApiKey.isBlank()) {

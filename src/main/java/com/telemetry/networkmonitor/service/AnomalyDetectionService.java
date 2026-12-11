@@ -106,6 +106,7 @@ public class AnomalyDetectionService {
         return new TelemetryAlert(
                 record.getDeviceId(),
                 record.getDeviceName(),
+                record.getPlatform(),
                 metric,
                 actualValue,
                 thresholdValue,

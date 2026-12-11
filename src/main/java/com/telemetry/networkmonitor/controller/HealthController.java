@@ -1,6 +1,8 @@
 package com.telemetry.networkmonitor.controller;
 
 import com.telemetry.networkmonitor.dto.HealthResponse;
+import com.telemetry.networkmonitor.model.DeviceStatus;
+import com.telemetry.networkmonitor.model.TelemetryRecord;
 import com.telemetry.networkmonitor.service.AnomalyDetectionService;
 import com.telemetry.networkmonitor.service.TelemetryService;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,10 +12,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 
 /**
- * Lightweight REST endpoint reporting application health and telemetry snapshot counts.
+ * Lightweight REST endpoint reporting application health and live multi-device telemetry counts.
  */
 @RestController
 @RequestMapping("/api")
@@ -38,7 +41,15 @@ public class HealthController {
      */
     @GetMapping("/health")
     public ResponseEntity<HealthResponse> getHealth() {
-        int loadedDevices = telemetryService.getLoadedRecords().size();
+        List<TelemetryRecord> devices = telemetryService.getLoadedRecords();
+        int loadedDevices = devices.size();
+        int onlineDevices = (int) devices.stream()
+                .filter(d -> d.getDeviceStatus() == DeviceStatus.ONLINE
+                        || d.getDeviceStatus() == DeviceStatus.DEGRADED)
+                .count();
+        int offlineDevices = (int) devices.stream()
+                .filter(d -> d.getDeviceStatus() == DeviceStatus.OFFLINE)
+                .count();
         int activeAlerts = anomalyDetectionService.detectAnomalies().size();
         HealthResponse response = new HealthResponse(
                 "UP",
@@ -46,7 +57,9 @@ public class HealthController {
                 loadedDevices,
                 activeAlerts,
                 Instant.now(),
-                telemetryService.getSourceMode());
+                telemetryService.getSourceMode(),
+                onlineDevices,
+                offlineDevices);
         return ResponseEntity.ok(response);
     }
 }
