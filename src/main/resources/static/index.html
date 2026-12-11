@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Network Telemetry Monitoring &amp; Analysis System</title>
+    <title>MacBook Real-Time Telemetry Monitor — Multi-Device Local Hub</title>
     <link rel="stylesheet" href="/css/dashboard.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
     <script type="module" src="/js/dashboard.js"></script>
@@ -14,11 +14,12 @@
             <div class="header-brand">
                 <div class="brand-title-row">
                     <span class="brand-dot" aria-hidden="true"></span>
-                    <h1>MacBook Real-Time Telemetry Monitor</h1>
+                    <h1>Network Telemetry Hub</h1>
                 </div>
                 <p class="brand-subtitle">
+                    MacBook Real-Time Telemetry Monitor &middot;
                     Application: <span id="app-name-label">network-monitor</span>
-                    &middot; Live Local System &amp; Network Performance
+                    &middot; Mode: <span id="source-mode-label">--</span>
                 </p>
             </div>
 
@@ -38,6 +39,10 @@
                     <span>Auto-refresh (10s)</span>
                 </label>
 
+                <button type="button" class="btn btn-ghost" id="toggle-pairing-button" aria-expanded="true">
+                    Pair Device (QR)
+                </button>
+
                 <button type="button" class="btn btn-primary" id="refresh-button">
                     Refresh
                 </button>
@@ -55,25 +60,151 @@
         </section>
 
         <main class="dashboard-main">
+            <section class="kpi-section" id="fleet-kpi-section" aria-labelledby="fleet-kpi-heading">
+                <div class="section-header">
+                    <h2 id="fleet-kpi-heading">Local Fleet Summary</h2>
+                </div>
+                <div class="kpi-grid kpi-grid--four">
+                    <article class="kpi-card">
+                        <span class="kpi-label label-with-tooltip">
+                            <span>Registered Devices</span>
+                            <button type="button" class="info-icon-btn" data-tooltip-key="fleetTotal" aria-label="Info about Registered Devices">i</button>
+                        </span>
+                        <strong class="kpi-value" id="fleet-total-devices">0</strong>
+                        <span class="kpi-meta">All active &amp; paired hosts</span>
+                    </article>
+                    <article class="kpi-card kpi-card--online">
+                        <span class="kpi-label label-with-tooltip">
+                            <span>Connected / Online</span>
+                            <button type="button" class="info-icon-btn" data-tooltip-key="fleetOnline" aria-label="Info about Connected Devices">i</button>
+                        </span>
+                        <strong class="kpi-value" id="fleet-online-devices">0</strong>
+                        <span class="kpi-meta">Reporting within timeout</span>
+                    </article>
+                    <article class="kpi-card kpi-card--offline">
+                        <span class="kpi-label label-with-tooltip">
+                            <span>Offline / Paused</span>
+                            <button type="button" class="info-icon-btn" data-tooltip-key="fleetOffline" aria-label="Info about Offline Devices">i</button>
+                        </span>
+                        <strong class="kpi-value" id="fleet-offline-devices">0</strong>
+                        <span class="kpi-meta">Timed out, paused, or disconnected</span>
+                    </article>
+                    <article class="kpi-card kpi-card--degraded">
+                        <span class="kpi-label label-with-tooltip">
+                            <span>Active Alerts</span>
+                            <button type="button" class="info-icon-btn" data-tooltip-key="fleetAlerts" aria-label="Info about Active Alerts">i</button>
+                        </span>
+                        <strong class="kpi-value" id="fleet-active-alerts">0</strong>
+                        <span class="kpi-meta">Device-specific anomalies</span>
+                    </article>
+                </div>
+            </section>
+
+            <section class="pairing-panel panel-card" id="pairing-panel" aria-labelledby="pairing-heading">
+                <div class="pairing-grid">
+                    <div class="pairing-details">
+                        <span class="meta-label">Local Wi-Fi Pairing &amp; Discovery</span>
+                        <h2 id="pairing-heading">Connect Phones, Tablets &amp; Laptops on the Same Wi-Fi</h2>
+                        <p class="pairing-subtitle">
+                            Scan the QR code with an iPhone, iPad, or Android device to open the browser telemetry page (no app install needed), or copy the LAN address and token for MacBook 2 or Windows.
+                        </p>
+
+                        <div class="pairing-fields">
+                            <div class="pairing-field">
+                                <span class="meta-label">Backend LAN Address</span>
+                                <div class="pairing-value-row">
+                                    <code id="pairing-base-url">Loading...</code>
+                                    <button type="button" class="btn btn-ghost btn-sm" id="copy-url-button">Copy URL</button>
+                                </div>
+                            </div>
+                            <div class="pairing-field">
+                                <span class="meta-label">Mobile / Browser Telemetry Page</span>
+                                <div class="pairing-value-row">
+                                    <code id="pairing-mobile-url">Loading...</code>
+                                    <button type="button" class="btn btn-ghost btn-sm" id="copy-mobile-url-button">Copy Link</button>
+                                </div>
+                            </div>
+                            <div class="pairing-field" id="pairing-https-field" hidden>
+                                <span class="meta-label">HTTPS Secure Context Page (Android APIs)</span>
+                                <div class="pairing-value-row">
+                                    <code id="pairing-https-url">--</code>
+                                </div>
+                            </div>
+                            <div class="pairing-field">
+                                <span class="meta-label">Shared Agent / Pairing Token</span>
+                                <div class="pairing-value-row">
+                                    <code id="pairing-token" data-masked="true">••••••••••••••••</code>
+                                    <button type="button" class="btn btn-ghost btn-sm" id="toggle-token-button">Show</button>
+                                    <button type="button" class="btn btn-ghost btn-sm" id="copy-token-button">Copy Token</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="pairing-note">
+                            Devices transmit telemetry only after you tap <strong>CONNECT</strong> in the browser. Tapping <strong>DISCONNECT</strong> immediately stops updates.
+                        </p>
+                    </div>
+
+                    <div class="pairing-qr-box">
+                        <img id="pairing-qr-image" src="/api/pairing/qr" alt="QR code opening browser telemetry connection page" width="180" height="180">
+                        <span class="meta-label label-with-tooltip">
+                            <span>Scan with Phone or Tablet Camera</span>
+                            <button type="button" class="info-icon-btn" data-tooltip-key="pairingQr" aria-label="Info about QR pairing">i</button>
+                        </span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="devices-cards-section" id="devices-cards-section" aria-labelledby="devices-cards-heading">
+                <div class="section-header panel-header--wrap">
+                    <div class="panel-title-group">
+                        <h2 id="devices-cards-heading">Monitored Devices</h2>
+                        <span class="count-badge" id="devices-count-badge">0</span>
+                    </div>
+                    <span class="panel-unit">Click a device card to inspect its metrics, history, and charts</span>
+                </div>
+
+                <div class="device-cards-grid" id="device-cards-grid"></div>
+                <p class="empty-state" id="devices-empty-state" hidden>
+                    Waiting for devices to connect or register on the local network.
+                </p>
+            </section>
+
             <section class="host-summary-card panel-card" id="host-summary-section" aria-labelledby="host-summary-heading">
                 <div class="host-summary-main">
                     <div>
-                        <span class="meta-label">Monitored Host</span>
+                        <div class="selected-eyebrow-row">
+                            <span class="meta-label">Selected Device</span>
+                            <span class="telemetry-kind-badge" id="selected-telemetry-kind" hidden>Browser telemetry</span>
+                            <span class="freshness-badge freshness-badge--live" id="selected-freshness-badge">LIVE</span>
+                        </div>
                         <h2 id="host-summary-heading" class="host-title">
-                            <span id="macbook-device-name">Waiting for live MacBook telemetry</span>
+                            <span id="macbook-device-name">Waiting for telemetry</span>
                         </h2>
                         <p class="host-meta">
-                            ID: <strong id="macbook-device-id">--</strong>
+                            Platform: <strong id="selected-device-platform">--</strong>
+                            &middot; ID: <strong id="macbook-device-id">--</strong>
                             &middot; IPv4: <strong id="macbook-ip-address">--</strong>
-                            &middot; Samples in Window: <strong id="history-count-label">0 / 60</strong>
+                            &middot; Last Heartbeat: <strong id="selected-device-last-seen">--</strong>
+                            &middot; Samples: <strong id="history-count-label">0 / 60</strong>
                         </p>
+                        <p class="selected-state-explanation" id="selected-state-explanation" hidden></p>
                     </div>
                     <div class="host-summary-actions">
+                        <div class="device-selector-group">
+                            <label for="device-selector" class="meta-label">Device Selector</label>
+                            <select id="device-selector" class="control-select" aria-label="Select monitored device">
+                                <option value="">No devices</option>
+                            </select>
+                        </div>
                         <div class="network-status-group">
-                            <span class="meta-label">Network Status</span>
+                            <span class="meta-label label-with-tooltip">
+                                <span>Status</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="deviceStatus" aria-label="Info about Device Status">i</button>
+                            </span>
                             <span class="status-badge status-badge--maintenance" id="macbook-network-status">UNAVAILABLE</span>
                         </div>
-                        <button type="button" class="btn btn-ghost" id="inspect-device-button" disabled>
+                        <button type="button" class="btn btn-primary" id="inspect-device-button" disabled>
                             Inspect Snapshot
                         </button>
                     </div>
@@ -82,45 +213,146 @@
 
             <section class="kpi-section" id="metrics-kpi-section" aria-labelledby="metrics-kpi-heading">
                 <div class="section-header">
-                    <h2 id="metrics-kpi-heading">Live MacBook Telemetry</h2>
+                    <h2 id="metrics-kpi-heading">Selected Device Metrics</h2>
                 </div>
-                <div class="kpi-grid kpi-grid--five">
+                <div class="kpi-grid kpi-grid--five" id="selected-kpi-grid">
                     <article class="kpi-card">
-                        <span class="kpi-label">CPU Usage</span>
-                        <strong class="kpi-value" id="kpi-cpu-usage">Unavailable</strong>
-                        <span class="kpi-meta">System processor load</span>
+                        <span class="kpi-label label-with-tooltip">
+                            <span id="kpi-slot-1-label">CPU Usage</span>
+                            <button type="button" class="info-icon-btn" id="kpi-slot-1-tip" data-tooltip-key="cpuUsage" aria-label="Info about metric 1">i</button>
+                        </span>
+                        <strong class="kpi-value" id="kpi-cpu-usage">N/A</strong>
+                        <span class="kpi-meta" id="kpi-slot-1-meta">System processor load</span>
                     </article>
                     <article class="kpi-card">
-                        <span class="kpi-label">Memory Usage</span>
-                        <strong class="kpi-value" id="kpi-memory-usage">Unavailable</strong>
-                        <span class="kpi-meta">macOS active + wired + compressed</span>
+                        <span class="kpi-label label-with-tooltip">
+                            <span id="kpi-slot-2-label">Memory Usage</span>
+                            <button type="button" class="info-icon-btn" id="kpi-slot-2-tip" data-tooltip-key="memoryUsage" aria-label="Info about metric 2">i</button>
+                        </span>
+                        <strong class="kpi-value" id="kpi-memory-usage">N/A</strong>
+                        <span class="kpi-meta" id="kpi-slot-2-meta">System memory utilization</span>
                     </article>
                     <article class="kpi-card kpi-card--online">
-                        <span class="kpi-label">Upload Throughput</span>
-                        <strong class="kpi-value" id="kpi-upload-bandwidth">Unavailable</strong>
-                        <span class="kpi-meta">Outbound counter rate</span>
+                        <span class="kpi-label label-with-tooltip">
+                            <span id="kpi-slot-3-label">Upload Throughput</span>
+                            <button type="button" class="info-icon-btn" id="kpi-slot-3-tip" data-tooltip-key="uploadThroughput" aria-label="Info about metric 3">i</button>
+                        </span>
+                        <strong class="kpi-value" id="kpi-upload-bandwidth">N/A</strong>
+                        <span class="kpi-meta" id="kpi-slot-3-meta">Outbound counter rate</span>
                     </article>
                     <article class="kpi-card kpi-card--highlights">
-                        <span class="kpi-label">Download Throughput</span>
-                        <strong class="kpi-value" id="kpi-download-bandwidth">Unavailable</strong>
-                        <span class="kpi-meta">Inbound counter rate</span>
+                        <span class="kpi-label label-with-tooltip">
+                            <span id="kpi-slot-4-label">Download Throughput</span>
+                            <button type="button" class="info-icon-btn" id="kpi-slot-4-tip" data-tooltip-key="downloadThroughput" aria-label="Info about metric 4">i</button>
+                        </span>
+                        <strong class="kpi-value" id="kpi-download-bandwidth">N/A</strong>
+                        <span class="kpi-meta" id="kpi-slot-4-meta">Inbound counter rate</span>
                     </article>
                     <article class="kpi-card kpi-card--degraded">
-                        <span class="kpi-label">Packet Loss</span>
-                        <strong class="kpi-value" id="kpi-packet-loss">Unavailable</strong>
+                        <span class="kpi-label label-with-tooltip">
+                            <span id="kpi-slot-5-label">Packet Loss</span>
+                            <button type="button" class="info-icon-btn" id="kpi-slot-5-tip" data-tooltip-key="packetLoss" aria-label="Info about metric 5">i</button>
+                        </span>
+                        <strong class="kpi-value" id="kpi-packet-loss">N/A</strong>
                         <span class="kpi-meta" id="kpi-packet-loss-meta">Measured via connectivity probe</span>
                     </article>
+                </div>
+
+                <div class="panel-card phone-diagnostics-panel" id="phone-diagnostics-panel" hidden>
+                    <div class="panel-header panel-header--wrap">
+                        <div>
+                            <h3 id="diag-panel-title">Browser &amp; Capability Diagnostics</h3>
+                            <p class="panel-subtitle" id="diag-panel-subtitle">Genuine browser telemetry (no native CPU/RAM/throughput counters)</p>
+                        </div>
+                        <span class="telemetry-kind-badge">Browser telemetry</span>
+                    </div>
+                    <dl class="detail-grid" id="phone-diagnostics-grid">
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Browser &amp; OS</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="browserInfo" aria-label="Info about Browser and OS">i</button>
+                            </dt>
+                            <dd id="diag-browser-os">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Screen &amp; Pixel Ratio</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="screenResolution" aria-label="Info about Screen Resolution">i</button>
+                            </dt>
+                            <dd id="diag-screen">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Viewport &amp; Orientation</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="viewportSize" aria-label="Info about Viewport and Orientation">i</button>
+                            </dt>
+                            <dd id="diag-viewport">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Language &amp; Timezone</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="timezone" aria-label="Info about Language and Timezone">i</button>
+                            </dt>
+                            <dd id="diag-locale">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Network Info API</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="connectionType" aria-label="Info about Network Info API">i</button>
+                            </dt>
+                            <dd id="diag-network-api">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Battery Capabilities</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="battery" aria-label="Info about Battery Capabilities">i</button>
+                            </dt>
+                            <dd id="diag-battery">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Hardware Hints</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="deviceMemory" aria-label="Info about Hardware Hints">i</button>
+                            </dt>
+                            <dd id="diag-hardware">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Controlled LAN Probe</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="probeSpeedTest" aria-label="Info about Controlled LAN Probe">i</button>
+                            </dt>
+                            <dd id="diag-probe">--</dd>
+                        </div>
+                        <div class="detail-item">
+                            <dt class="label-with-tooltip">
+                                <span>Security Context</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="secureContext" aria-label="Info about Security Context">i</button>
+                            </dt>
+                            <dd id="diag-secure-context">--</dd>
+                        </div>
+                        <div class="detail-item detail-item--full">
+                            <dt class="label-with-tooltip">
+                                <span>Restricted System Metrics</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="restrictedCpu" aria-label="Info about Restricted System Metrics">i</button>
+                            </dt>
+                            <dd id="diag-restricted">CPU: N/A (restricted by browser) &middot; RAM: N/A (restricted by browser) &middot; Upload/Download: N/A (system traffic not exposed) &middot; Packet Loss: N/A</dd>
+                        </div>
+                    </dl>
                 </div>
             </section>
 
             <section class="charts-section" id="charts-section" aria-labelledby="charts-heading">
                 <div class="section-header">
-                    <h2 id="charts-heading">Rolling Telemetry Trends (Last 60 Samples)</h2>
+                    <h2 id="charts-heading">Rolling Telemetry Trends (Selected Device &middot; Last 60 Samples)</h2>
                 </div>
                 <div class="charts-grid">
-                    <article class="panel-card">
+                    <!-- Host (MacBook / Windows) Charts -->
+                    <article class="panel-card" id="panel-cpu-memory">
                         <div class="panel-header">
-                            <h3>CPU &amp; Memory Usage Over Time</h3>
+                            <h3 class="label-with-tooltip">
+                                <span>CPU &amp; Memory Usage Over Time</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartCpuMemory" aria-label="Info about CPU and Memory chart">i</button>
+                            </h3>
                             <span class="panel-unit">% (0–100)</span>
                         </div>
                         <div class="chart-wrapper">
@@ -129,9 +361,12 @@
                         </div>
                     </article>
 
-                    <article class="panel-card">
+                    <article class="panel-card" id="panel-throughput">
                         <div class="panel-header">
-                            <h3>Upload &amp; Download Throughput Over Time</h3>
+                            <h3 class="label-with-tooltip">
+                                <span>Upload &amp; Download Throughput Over Time</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartThroughput" aria-label="Info about Throughput chart">i</button>
+                            </h3>
                             <span class="panel-unit">Mbps</span>
                         </div>
                         <div class="chart-wrapper">
@@ -140,9 +375,12 @@
                         </div>
                     </article>
 
-                    <article class="panel-card panel-card--wide">
+                    <article class="panel-card panel-card--wide" id="panel-packet-loss">
                         <div class="panel-header">
-                            <h3>Packet Loss Over Time</h3>
+                            <h3 class="label-with-tooltip">
+                                <span>Packet Loss Over Time</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartPacketLoss" aria-label="Info about Packet Loss chart">i</button>
+                            </h3>
                             <span class="panel-unit">% (0–100)</span>
                         </div>
                         <div class="chart-wrapper">
@@ -150,29 +388,89 @@
                             <p class="empty-state" id="packet-loss-chart-empty" hidden>Packet loss measurement is currently unavailable.</p>
                         </div>
                     </article>
+
+                    <!-- Browser Telemetry Charts -->
+                    <article class="panel-card" id="panel-latency" hidden>
+                        <div class="panel-header">
+                            <h3 class="label-with-tooltip">
+                                <span>Backend Latency Over Time</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartLatency" aria-label="Info about Backend Latency chart">i</button>
+                            </h3>
+                            <span class="panel-unit">ms</span>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="latency-chart" aria-label="Backend response latency over time chart"></canvas>
+                            <p class="empty-state" id="latency-chart-empty" hidden>No backend latency samples recorded yet.</p>
+                        </div>
+                    </article>
+
+                    <article class="panel-card" id="panel-heartbeat" hidden>
+                        <div class="panel-header">
+                            <h3 class="label-with-tooltip">
+                                <span>Heartbeat Activity Over Time</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartHeartbeat" aria-label="Info about Heartbeat Activity chart">i</button>
+                            </h3>
+                            <span class="panel-unit">Requests</span>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="heartbeat-chart" aria-label="Successful heartbeat activity over time chart"></canvas>
+                            <p class="empty-state" id="heartbeat-chart-empty" hidden>No heartbeat counter history recorded yet.</p>
+                        </div>
+                    </article>
+
+                    <article class="panel-card panel-card--wide" id="panel-connectivity" hidden>
+                        <div class="panel-header">
+                            <h3 class="label-with-tooltip">
+                                <span>Browser Connectivity &amp; Session Status</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartConnectivity" aria-label="Info about Connectivity chart">i</button>
+                            </h3>
+                            <span class="panel-unit">Active / Backgrounded / Offline</span>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="connectivity-chart" aria-label="Browser connectivity and session status over time chart"></canvas>
+                            <p class="empty-state" id="connectivity-chart-empty" hidden>No connectivity history recorded yet.</p>
+                        </div>
+                    </article>
+
+                    <article class="panel-card panel-card--wide" id="panel-battery" hidden>
+                        <div class="panel-header">
+                            <h3 class="label-with-tooltip">
+                                <span>Battery Level Over Time</span>
+                                <button type="button" class="info-icon-btn" data-tooltip-key="chartBattery" aria-label="Info about Battery chart">i</button>
+                            </h3>
+                            <span class="panel-unit">% (0–100)</span>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="battery-chart" aria-label="Battery level over time chart"></canvas>
+                            <p class="empty-state" id="battery-chart-empty" hidden>Battery telemetry unavailable in this browser.</p>
+                        </div>
+                    </article>
                 </div>
             </section>
 
             <section class="alerts-section panel-card" id="alerts-section" aria-labelledby="alerts-heading">
-                <div class="panel-header">
+                <div class="panel-header panel-header--wrap">
                     <div class="panel-title-group">
                         <h2 id="alerts-heading">Active Anomaly Alerts</h2>
                         <span class="count-badge" id="alerts-count-badge">0</span>
                     </div>
-                    <span class="panel-unit">Live threshold checks</span>
+                    <label class="auto-refresh-control" for="alerts-selected-only">
+                        <input type="checkbox" id="alerts-selected-only">
+                        <span>Selected device only</span>
+                    </label>
                 </div>
 
                 <div class="alerts-list" id="alerts-container"></div>
 
                 <p class="empty-state" id="alerts-empty-state" hidden>
-                    No active anomalies detected. MacBook metrics are within configured thresholds.
+                    No active anomalies detected. Monitored devices are within configured thresholds.
                 </p>
             </section>
 
             <section class="devices-section panel-card" id="history-section" aria-labelledby="history-heading">
                 <div class="panel-header panel-header--wrap">
                     <div class="panel-title-group">
-                        <h2 id="history-heading">Recent Telemetry History</h2>
+                        <h2 id="history-heading">Selected Device Telemetry History</h2>
                         <span class="count-badge" id="history-count-badge">0</span>
                     </div>
                     <span class="panel-unit">Latest samples (newest first)</span>
@@ -180,10 +478,10 @@
 
                 <div class="table-responsive">
                     <table class="devices-table" id="history-table">
-                        <thead>
+                        <thead id="history-table-head">
                             <tr>
                                 <th scope="col">Timestamp</th>
-                                <th scope="col">Network Status</th>
+                                <th scope="col">Status</th>
                                 <th scope="col">CPU (%)</th>
                                 <th scope="col">Memory (%)</th>
                                 <th scope="col">Upload (Mbps)</th>
@@ -196,7 +494,7 @@
                 </div>
 
                 <p class="empty-state" id="history-empty-state" hidden>
-                    No MacBook telemetry samples have been collected yet.
+                    No telemetry samples have been collected for this device yet.
                 </p>
             </section>
         </main>
@@ -204,10 +502,13 @@
 
     <div class="modal-overlay" id="device-detail-modal" role="dialog" aria-modal="true" aria-labelledby="modal-device-title" hidden>
         <div class="modal-backdrop" id="modal-backdrop"></div>
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog--wide">
             <div class="modal-header">
                 <div>
-                    <h2 id="modal-device-title">MacBook Snapshot Details</h2>
+                    <div class="selected-eyebrow-row">
+                        <h2 id="modal-device-title">Device Snapshot Details</h2>
+                        <span class="telemetry-kind-badge" id="modal-telemetry-kind" hidden>Browser telemetry</span>
+                    </div>
                     <p class="modal-subtitle" id="modal-device-id">--</p>
                 </div>
                 <button type="button" class="btn btn-ghost" id="close-modal-button" aria-label="Close device details">
@@ -215,54 +516,18 @@
                 </button>
             </div>
 
-            <div class="modal-body">
+            <div class="modal-body modal-body--scrollable">
                 <div class="modal-status-row" id="modal-status-row">
-                    <span class="meta-label">Network Status</span>
+                    <span class="meta-label label-with-tooltip">
+                        <span>Device Status</span>
+                        <button type="button" class="info-icon-btn" data-tooltip-key="deviceStatus" aria-label="Info about Device Status">i</button>
+                    </span>
                     <span class="status-badge" id="modal-device-status">--</span>
                 </div>
 
-                <dl class="detail-grid" id="modal-device-details">
-                    <div class="detail-item">
-                        <dt>Device Name</dt>
-                        <dd id="modal-device-name">--</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>IPv4 Address</dt>
-                        <dd id="modal-device-ip">--</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>CPU Usage</dt>
-                        <dd id="modal-device-cpu">Unavailable</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>Memory Usage</dt>
-                        <dd id="modal-device-memory">Unavailable</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>Upload Throughput</dt>
-                        <dd id="modal-device-upload">Unavailable</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>Download Throughput</dt>
-                        <dd id="modal-device-download">Unavailable</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>Combined Bandwidth</dt>
-                        <dd id="modal-device-bandwidth">Unavailable</dd>
-                    </div>
-                    <div class="detail-item">
-                        <dt>Packet Loss</dt>
-                        <dd id="modal-device-packet-loss">Unavailable</dd>
-                    </div>
-                    <div class="detail-item detail-item--full">
-                        <dt>Last Telemetry Timestamp</dt>
-                        <dd id="modal-device-timestamp">--</dd>
-                    </div>
-                </dl>
+                <div id="modal-snapshot-sections" class="snapshot-sections-container"></div>
 
-                <p class="modal-error" id="modal-error-state" role="alert" hidden>
-                    Unable to retrieve device details.
-                </p>
+                <p class="modal-error" id="modal-error-state" hidden></p>
             </div>
         </div>
     </div>
