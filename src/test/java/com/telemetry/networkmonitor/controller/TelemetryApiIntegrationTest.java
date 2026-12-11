@@ -187,14 +187,15 @@ class TelemetryApiIntegrationTest {
         mockMvc.perform(get("/css/dashboard.css")).andExpect(status().isOk());
         mockMvc.perform(get("/js/api.js")).andExpect(status().isOk());
         mockMvc.perform(get("/js/charts.js")).andExpect(status().isOk());
+        mockMvc.perform(get("/js/tooltips.js")).andExpect(status().isOk());
+        mockMvc.perform(get("/js/snapshot.js")).andExpect(status().isOk());
         mockMvc.perform(get("/js/dashboard.js")).andExpect(status().isOk());
     }
 
     @Test
-    void postTelemetryIsRejectedInSampleModeAndGetEndpointsRemainAccessible() throws Exception {
+    void unauthenticatedPostTelemetryIsRejectedInSampleModeAndGetEndpointsRemainAccessible() throws Exception {
         mockMvc.perform(post("/api/telemetry")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header("X-API-Key", "any-key")
                         .content("""
                                 {
                                   "deviceId": "MACBOOK-TEST",
@@ -208,8 +209,8 @@ class TelemetryApiIntegrationTest {
                                   "deviceStatus": "ONLINE"
                                 }
                                 """))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
 
         mockMvc.perform(get("/api/devices"))
                 .andExpect(status().isOk())

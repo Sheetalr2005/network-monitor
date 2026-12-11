@@ -113,10 +113,9 @@ class MacOsLiveModeIntegrationTest {
     }
 
     @Test
-    void postTelemetryIsRejectedInMacosModeWithoutAffectingLiveMacBookData() throws Exception {
+    void postTelemetryRequiresAgentTokenInMacosModeWithoutAffectingLiveMacBookData() throws Exception {
         mockMvc.perform(post("/api/telemetry")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header("X-API-Key", "any-key")
                         .content("""
                                 {
                                   "deviceId": "FAKE-REMOTE",
@@ -130,8 +129,8 @@ class MacOsLiveModeIntegrationTest {
                                   "deviceStatus": "ONLINE"
                                 }
                                 """))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
 
         mockMvc.perform(get("/api/devices"))
                 .andExpect(status().isOk())

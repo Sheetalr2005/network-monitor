@@ -133,7 +133,11 @@ class TelemetryIngestModeTest {
 
         clock.set(t0.plusSeconds(120));
         assertThat(macosService.clearStaleIngestSnapshotIfExpired()).isFalse();
-        assertThat(macosService.getLoadedRecords()).containsExactly(sample);
+        // Unlike ingest mode (which clears getLoadedRecords() to empty), macos multi-device mode
+        // keeps the registered device card visible and marks it STALE / OFFLINE after timeout.
+        assertThat(macosService.getLoadedRecords()).hasSize(1);
+        assertThat(macosService.getLoadedRecords().get(0).getDeviceId()).isEqualTo(sample.getDeviceId());
+        assertThat(macosService.getLoadedRecords().get(0).getStale()).isTrue();
         assertThat(macosService.getRecentHistory(60)).hasSize(1);
     }
 
